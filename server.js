@@ -6,11 +6,9 @@ const path  = require('path');
 const dns   = require('dns');
 const { URL } = require('url');
 
-const PORT = process.env.PORT || 3000;
+const PORT  = process.env.PORT || 3000;
+const BUILD = 'hash-v4';
 
-// ── CORS allowlist ────────────────────────────────────────────────────────
-// Add exact origins here, or set ALLOWED_ORIGINS="https://a.com,https://b.com" in env.
-// *.vercel.app (incl. preview deploys), localhost, 127.0.0.1 and github.io are always allowed.
 const ALLOWED = (process.env.ALLOWED_ORIGINS || '')
   .split(',').map(s => s.trim()).filter(Boolean)
   .concat([
@@ -20,19 +18,22 @@ const ALLOWED = (process.env.ALLOWED_ORIGINS || '')
   ]);
 
 function originAllowed(origin) {
-  if (!origin) return true;                 // curl / same-origin / server-to-server
+  if (!origin) return true;
   if (ALLOWED.includes(origin)) return true;
   let host = '';
   try { host = new URL(origin).hostname; } catch { return false; }
-  return /\.vercel\.app$/.test(host)        // any Vercel deploy (prod + previews)
+  return /\.vercel\.app$/.test(host)
       || host === 'localhost'
       || host === '127.0.0.1'
-      || /\.github\.io$/.test(host) || host === 'github.io';
+      || /\.github\.io$/.test(host) || host === 'github.io'
+      || /\.onrender\.com$/.test(host);
 }
 
-// ── HTTPS helper ──────────────────────────────────────────────────────────
 function req(opts, body = null) {
   return new Promise((resolve, reject) => {
+    if (body && opts.headers && opts.headers['Content-Length'] === undefined) {
+      opts.headers['Content-Length'] = Buffer.byteLength(body);
+    }
     const r = https.request(opts, res => {
       const buf = [];
       res.on('data', c => buf.push(c));
@@ -44,35 +45,25 @@ function req(opts, body = null) {
   });
 }
 
-// ── Talos mnemonic → display label ───────────────────────────────────────
 const TALOS_LABELS = {
-  favorable:   'Favorable',
-  neutral:     'Neutral',
-  unfavorable: 'Unfavorable',
-  untrusted:   'Untrusted',
-  poor:        'Poor',
-  good:        'Good',
-  bad:         'Bad',
+  favorable: 'Favorable', neutral: 'Neutral', unfavorable: 'Unfavorable',
+  untrusted: 'Untrusted', poor: 'Poor', good: 'Good', bad: 'Bad',
 };
-function talosLabel(mnemonic) {
-  if (!mnemonic) return null;
-  return TALOS_LABELS[mnemonic.toLowerCase()] || (mnemonic.charAt(0).toUpperCase() + mnemonic.slice(1));
+function talosLabel(m) {
+  if (!m) return null;
+  return TALOS_LABELS[m.toLowerCase()] || (m.charAt(0).toUpperCase() + m.slice(1));
 }
 
-// ── Server ────────────────────────────────────────────────────────────────
 http.createServer(async (request, response) => {
   const u = new URL(request.url, `http://localhost:${PORT}`);
 
-  // ── CORS (the fix) ──
-  // Reflect the origin only when it is allowed; otherwise DO NOT send the header
-  // at all. Never send an empty string — that is what the browser was rejecting.
   const origin = request.headers['origin'] || '';
   if (originAllowed(origin)) {
     response.setHeader('Access-Control-Allow-Origin', origin || '*');
     response.setHeader('Vary', 'Origin');
   }
-  response.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type,x-abuse-key,x-vt-key');
+  response.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type,x-abuse-key,x-vt-key,x-mb-key,x-otx-key');
   response.setHeader('Access-Control-Expose-Headers', 'X-RateLimit-Backoff');
   if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
 
@@ -82,7 +73,17 @@ http.createServer(async (request, response) => {
     response.end(typeof body === 'string' ? body : JSON.stringify(body));
   };
 
-  // ── Serve index.html ──
+  // ── HEALTH ──
+  if (u.pathname === '/api/health') {
+    return send(200, {
+      ok: true,
+      build: BUILD,
+      endpoints: ['/api/vt','/api/abuseipdb','/api/greynoise','/api/talos','/api/resolve','/api/rdns','/api/mb','/api/tf','/api/otx','/api/circl','/api/health'],
+      time: new Date().toISOString(),
+    });
+  }
+
+  // ── Index ──
   if (u.pathname === '/' || u.pathname === '/index.html') {
     fs.readFile(path.join(__dirname, 'index.html'), (err, data) => {
       if (err) return send(404, { error: 'index.html not found' });
@@ -93,36 +94,35 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  // ── DNS forward resolve (domain → IP) ──
+  // ── DNS forward ──
   if (u.pathname === '/api/resolve') {
     const domain = u.searchParams.get('domain');
     if (!domain) return send(400, { error: 'Missing domain' });
-    dns.lookup(domain, { family: 4 }, (err, address) => {
-      if (err) dns.lookup(domain, (err2, address2) => {
+    dns.lookup(domain, { family: 4 }, (err, addr) => {
+      if (err) dns.lookup(domain, (err2, addr2) => {
         if (err2) return send(404, { error: err2.message });
-        send(200, JSON.stringify({ domain, ip: address2 }));
+        send(200, { domain, ip: addr2 });
       });
-      else send(200, JSON.stringify({ domain, ip: address }));
+      else send(200, { domain, ip: addr });
     });
     return;
   }
 
-  // ── DNS reverse lookup (IP → hostname) ──
+  // ── DNS reverse ──
   if (u.pathname === '/api/rdns') {
     const ip = u.searchParams.get('ip');
     if (!ip) return send(400, { error: 'Missing ip' });
-    const ptrDomain = ip.split('.').reverse().join('.') + '.in-addr.arpa';
-    // Use public resolvers since local DNS often refuses PTR queries
-    const resolver = new dns.Resolver();
-    resolver.setServers(['8.8.8.8', '1.1.1.1']);
-    resolver.resolve(ptrDomain, 'PTR', (err, hostnames) => {
-      if (err || !hostnames || !hostnames.length) return send(200, JSON.stringify({ ip, hostname: null }));
-      send(200, JSON.stringify({ ip, hostname: hostnames[0].replace(/\.$/, '') }));
+    const ptr = ip.split('.').reverse().join('.') + '.in-addr.arpa';
+    const r = new dns.Resolver();
+    r.setServers(['8.8.8.8', '1.1.1.1']);
+    r.resolve(ptr, 'PTR', (err, hosts) => {
+      if (err || !hosts || !hosts.length) return send(200, { ip, hostname: null });
+      send(200, { ip, hostname: hosts[0].replace(/\.$/, '') });
     });
     return;
   }
 
-  // ── VirusTotal proxy ──
+  // ── VirusTotal IP/domain ──
   if (u.pathname === '/api/vt') {
     const target = u.searchParams.get('target');
     const key    = request.headers['x-vt-key'];
@@ -141,7 +141,7 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  // ── AbuseIPDB proxy ──
+  // ── AbuseIPDB ──
   if (u.pathname === '/api/abuseipdb') {
     const ip  = u.searchParams.get('ip');
     const key = request.headers['x-abuse-key'];
@@ -158,7 +158,7 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  // ── GreyNoise community proxy (IPs only, no key required) ──
+  // ── GreyNoise ──
   if (u.pathname === '/api/greynoise') {
     const ip = u.searchParams.get('ip');
     if (!ip) return send(400, { error: 'Missing ip' });
@@ -167,57 +167,162 @@ http.createServer(async (request, response) => {
         hostname: 'api.greynoise.io',
         path: `/v3/community/${encodeURIComponent(ip)}`,
         method: 'GET',
-        headers: { 'Accept': 'application/json', 'User-Agent': 'IPReputationScanner/1.0' },
+        headers: { 'Accept': 'application/json', 'User-Agent': 'SOCThreatScanner/1.0' },
       });
       send(r.status, r.text);
     } catch (e) { send(502, { error: e.message }); }
     return;
   }
 
-  // ── Talos proxy — GET /cloud_intel/ip_reputation?ip=X ──
+  // ── Talos (IP only) ──
   if (u.pathname === '/api/talos') {
     const target = u.searchParams.get('ip') || u.searchParams.get('domain');
     if (!target) return send(400, { error: 'Missing ip or domain' });
-
     const isAddr = /^(\d{1,3}\.){3}\d{1,3}$/.test(target) || (target.includes(':') && /^[0-9a-fA-F:]+$/.test(target));
-
-    if (isAddr) {
-      try {
-        const r = await req({
-          hostname: 'talosintelligence.com',
-          path: `/cloud_intel/ip_reputation?ip=${encodeURIComponent(target)}`,
-          method: 'GET',
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-            'Accept': 'application/json, */*',
-            'Referer': 'https://talosintelligence.com/reputation_center/',
-          },
-        });
-        if (r.status === 200 && r.text.trim().startsWith('{')) {
-          const d = JSON.parse(r.text);
-          const mnemonic = d?.reputation?.threat_level_mnemonic;
-          const label = talosLabel(mnemonic);
-          if (label) { send(200, JSON.stringify({ threat_level: label, _src: 'talos' })); return; }
-        }
-      } catch {}
-    }
-
-    send(200, JSON.stringify({ threat_level: null }));
+    if (!isAddr) return send(200, { threat_level: null, _src: 'none' });
+    try {
+      const r = await req({
+        hostname: 'talosintelligence.com',
+        path: `/cloud_intel/ip_reputation?ip=${encodeURIComponent(target)}`,
+        method: 'GET',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'application/json, */*',
+          'Referer': 'https://talosintelligence.com/reputation_center/',
+        },
+      });
+      if (r.status === 200 && r.text.trim().startsWith('{')) {
+        const d = JSON.parse(r.text);
+        const label = talosLabel(d?.reputation?.threat_level_mnemonic);
+        send(200, { threat_level: label, _src: 'talos' });
+      } else send(200, { threat_level: null, _src: 'talos' });
+    } catch (e) { send(502, { error: e.message }); }
     return;
   }
 
-  send(404, { error: 'Not found' });
+  // ══════════════════════════════════════════════════════════════════
+  // HASH ENDPOINTS — each wraps upstream result so the frontend
+  // can distinguish "not found" from "endpoint broken".
+  // ══════════════════════════════════════════════════════════════════
 
-}).listen(PORT, '0.0.0.0', () => {
-  const line = '─'.repeat(51);
-  console.log(`\n┌${line}┐`);
-  console.log(`│   🔍  IP Reputation Scanner — Proxy Server         │`);
-  console.log(`├${line}┤`);
-  console.log(`│   Open  →  http://localhost:${PORT}                    │`);
-  console.log(`│   Stop  →  Ctrl+C                                   │`);
-  console.log(`│                                                     │`);
-  console.log(`│   ✅  VirusTotal   (direct, CORS OK)                │`);
-  console.log(`│   ✅  AbuseIPDB    (proxied via this server)        │`);
-  console.log(`│   ✅  Cisco Talos  (proxied via this server)        │`);
-  console.log(`└${line}┘\n`);
+  // ── MalwareBazaar ──
+  if (u.pathname === '/api/mb') {
+    const hash = u.searchParams.get('hash');
+    if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
+    const body = `query=get_info&hash=${encodeURIComponent(hash)}`;
+    const headers = {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Accept': 'application/json',
+      'User-Agent': 'SOCThreatScanner/1.0',
+    };
+    const authKey = (request.headers['x-mb-key'] || '').trim();
+    if (authKey) headers['Auth-Key'] = authKey;
+    try {
+      const r = await req({ hostname: 'mb-api.abuse.ch', path: '/api/v1/', method: 'POST', headers }, body);
+      // Wrap the response so 404-equivalent cases surface as 200 + missing
+      if (r.status !== 200) {
+        return send(502, { error: `MB HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
+      }
+      let j;
+      try { j = JSON.parse(r.text); } catch { return send(502, { error: 'MB bad response' }); }
+      const qs = j.query_status || '';
+      if (qs === 'hash_not_found' || qs === 'no_results') {
+        return send(200, { missing: true, query_status: qs });
+      }
+      if (qs === 'illegal_auth_key' || qs === 'wrong_auth_key' || qs === 'missing_auth_key') {
+        return send(502, { error: 'MB requires Auth-Key — add it in API Keys panel', query_status: qs });
+      }
+      if (qs !== 'ok') {
+        return send(502, { error: `MB query_status=${qs}`, query_status: qs });
+      }
+      send(200, j);
+    } catch (e) { send(502, { error: e.message }); }
+    return;
+  }
+
+  // ── ThreatFox ──
+  if (u.pathname === '/api/tf') {
+    const hash = u.searchParams.get('hash');
+    if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
+    const body = JSON.stringify({ query: 'search_hash', hash });
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'User-Agent': 'SOCThreatScanner/1.0',
+    };
+    const authKey = (request.headers['x-mb-key'] || '').trim();
+    if (authKey) headers['Auth-Key'] = authKey;
+    try {
+      const r = await req({ hostname: 'threatfox-api.abuse.ch', path: '/api/v1/', method: 'POST', headers }, body);
+      if (r.status !== 200) {
+        return send(502, { error: `TF HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
+      }
+      let j;
+      try { j = JSON.parse(r.text); } catch { return send(502, { error: 'TF bad response' }); }
+      const qs = j.query_status || '';
+      if (qs === 'no_result' || qs === 'no_results') {
+        return send(200, { missing: true, ioc_count: 0, data: [], query_status: qs });
+      }
+      if (qs === 'illegal_auth_key' || qs === 'wrong_auth_key' || qs === 'missing_auth_key') {
+        return send(502, { error: 'TF requires Auth-Key — add MalwareBazaar key (shared for abuse.ch)', query_status: qs });
+      }
+      if (qs !== 'ok') {
+        return send(502, { error: `TF query_status=${qs}`, query_status: qs });
+      }
+      send(200, j);
+    } catch (e) { send(502, { error: e.message }); }
+    return;
+  }
+
+  // ── AlienVault OTX ──
+  if (u.pathname === '/api/otx') {
+    const hash = u.searchParams.get('hash');
+    if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
+    const headers = { 'Accept': 'application/json', 'User-Agent': 'SOCThreatScanner/1.0' };
+    const otxKey = (request.headers['x-otx-key'] || '').trim();
+    if (otxKey) headers['X-OTX-API-KEY'] = otxKey;
+    try {
+      const r = await req({
+        hostname: 'otx.alienvault.com',
+        path: `/api/v1/indicators/file/${encodeURIComponent(hash)}/general`,
+        method: 'GET',
+        headers,
+      });
+      if (r.status === 404) return send(200, { missing: true, pulse_count: 0, pulse_info: { count: 0, pulses: [] } });
+      if (r.status === 401 || r.status === 403) {
+        return send(502, { error: 'OTX requires free API key — add it in API Keys panel', status: r.status });
+      }
+      if (r.status !== 200) {
+        return send(502, { error: `OTX HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
+      }
+      send(200, r.text);
+    } catch (e) { send(502, { error: e.message }); }
+    return;
+  }
+
+  // ── CIRCL hashlookup (NSRL) ──
+  if (u.pathname === '/api/circl') {
+    const hash = u.searchParams.get('hash');
+    if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
+    const algo = hash.length === 32 ? 'md5' : hash.length === 40 ? 'sha1' : 'sha256';
+    try {
+      const r = await req({
+        hostname: 'hashlookup.circl.lu',
+        path: `/lookup/${algo}/${encodeURIComponent(hash)}`,
+        method: 'GET',
+        headers: { 'Accept': 'application/json', 'User-Agent': 'SOCThreatScanner/1.0' },
+      });
+      if (r.status === 404) return send(200, { known_good: false });
+      if (r.status !== 200) {
+        return send(502, { error: `CIRCL HTTP ${r.status}` });
+      }
+      // CIRCL returns a record — treat as known-good
+      send(200, r.text);
+    } catch (e) { send(502, { error: e.message }); }
+    return;
+  }
+
+  send(404, { error: 'Not found', path: u.pathname, build: BUILD });
+}).listen(PORT, () => {
+  console.log(`SOC Threat Scanner proxy listening on :${PORT} — build ${BUILD}`);
 });

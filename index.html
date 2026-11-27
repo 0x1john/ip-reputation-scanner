@@ -3,896 +3,246 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>IP Reputation Scanner</title>
+<title>SOC Threat Scanner — IP &amp; Hash</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
-/* ── Reset & Base ── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
 :root {
-  --bg: #060a14;
-  --bg2: #0a1020;
+  --bg: #060a14; --bg2: #0a1020;
   --surface: rgba(6, 10, 26, 0.62);
   --surface-hover: rgba(6, 10, 26, 0.75);
   --border: rgba(255,255,255,0.10);
   --border-bright: rgba(120,180,255,0.45);
-  --text: #e8edf5;
-  --text-muted: #5a7090;
-  --text-dim: #2a3a50;
-  --blue: #3b82f6;
-  --blue-glow: rgba(59,130,246,0.22);
-  --purple: #8b5cf6;
-  --green: #10b981;
-  --yellow: #f59e0b;
-  --red: #ef4444;
-  --cyan: #06b6d4;
-  --radius: 16px;
-  --radius-sm: 9px;
+  --text: #e8edf5; --text-muted: #5a7090; --text-dim: #2a3a50;
+  --blue: #3b82f6; --blue-glow: rgba(59,130,246,0.22);
+  --purple: #8b5cf6; --green: #10b981; --yellow: #f59e0b;
+  --red: #ef4444; --cyan: #06b6d4;
+  --radius: 16px; --radius-sm: 9px;
   --shadow: 0 4px 24px rgba(0,0,0,0.5);
-  --shadow-lg: 0 12px 56px rgba(0,0,0,0.7);
   --accent-line: linear-gradient(90deg, transparent, rgba(99,179,255,0.55) 30%, rgba(167,139,250,0.55) 70%, transparent);
 }
-
-body {
-  background: #030610;
-  color: var(--text);
-  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  min-height: 100vh;
-  overflow-x: hidden;
-  -webkit-font-smoothing: antialiased;
-}
-
-/* ── Animated background ── */
-#bg {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  background: #020509;
-  overflow: hidden;
-}
-
-/* Dot grid */
-#bg::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(rgba(255,255,255,0.022) 1px, transparent 1px);
-  background-size: 30px 30px;
-}
-
-/* Subtle horizontal scan line */
-#bg::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    0deg,
-    transparent,
-    transparent 2px,
-    rgba(0,0,0,0.03) 2px,
-    rgba(0,0,0,0.03) 4px
-  );
-  pointer-events: none;
-}
-
-.orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(90px);
-  pointer-events: none;
-}
-.orb-1 {
-  width: 65vw; height: 65vw;
-  background: radial-gradient(ellipse, rgba(49,120,246,0.22) 0%, transparent 70%);
-  top: -25%; left: -18%;
-  animation: orbFloat1 22s ease-in-out infinite alternate;
-}
-.orb-2 {
-  width: 55vw; height: 55vw;
-  background: radial-gradient(ellipse, rgba(124,58,237,0.18) 0%, transparent 70%);
-  bottom: -22%; right: -12%;
-  animation: orbFloat2 28s ease-in-out infinite alternate;
-}
-.orb-3 {
-  width: 38vw; height: 38vw;
-  background: radial-gradient(ellipse, rgba(6,182,212,0.13) 0%, transparent 70%);
-  top: 35%; right: 15%;
-  animation: orbFloat3 19s ease-in-out infinite alternate;
-}
-.orb-4 {
-  width: 28vw; height: 28vw;
-  background: radial-gradient(ellipse, rgba(16,185,129,0.10) 0%, transparent 70%);
-  bottom: 15%; left: 20%;
-  animation: orbFloat4 24s ease-in-out infinite alternate;
-}
-@keyframes orbFloat1 {
-  0%   { transform: translate(0,     0)     scale(1);    }
-  100% { transform: translate(7vw,   8vh)   scale(1.18); }
-}
-@keyframes orbFloat2 {
-  0%   { transform: translate(0,     0)     scale(1);    }
-  100% { transform: translate(-6vw, -7vh)   scale(1.12); }
-}
-@keyframes orbFloat3 {
-  0%   { transform: translate(0,     0)     scale(1);    }
-  100% { transform: translate(-9vw,  5vh)   scale(1.22); }
-}
-@keyframes orbFloat4 {
-  0%   { transform: translate(0,     0)     scale(1);    }
-  100% { transform: translate(6vw,  -8vh)   scale(1.15); }
-}
-
+body { background: #030610; color: var(--text); font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; min-height: 100vh; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+#bg { position: fixed; inset: 0; z-index: 0; background: #020509; overflow: hidden; }
+#bg::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,0.022) 1px, transparent 1px); background-size: 30px 30px; }
+#bg::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px); pointer-events: none; }
+.orb { position: absolute; border-radius: 50%; filter: blur(90px); pointer-events: none; }
+.orb-1 { width: 65vw; height: 65vw; background: radial-gradient(ellipse, rgba(49,120,246,0.22) 0%, transparent 70%); top: -25%; left: -18%; animation: orbFloat1 22s ease-in-out infinite alternate; }
+.orb-2 { width: 55vw; height: 55vw; background: radial-gradient(ellipse, rgba(124,58,237,0.18) 0%, transparent 70%); bottom: -22%; right: -12%; animation: orbFloat2 28s ease-in-out infinite alternate; }
+.orb-3 { width: 38vw; height: 38vw; background: radial-gradient(ellipse, rgba(6,182,212,0.13) 0%, transparent 70%); top: 35%; right: 15%; animation: orbFloat3 19s ease-in-out infinite alternate; }
+.orb-4 { width: 28vw; height: 28vw; background: radial-gradient(ellipse, rgba(16,185,129,0.10) 0%, transparent 70%); bottom: 15%; left: 20%; animation: orbFloat4 24s ease-in-out infinite alternate; }
+@keyframes orbFloat1 { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(7vw,8vh) scale(1.18)} }
+@keyframes orbFloat2 { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(-6vw,-7vh) scale(1.12)} }
+@keyframes orbFloat3 { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(-9vw,5vh) scale(1.22)} }
+@keyframes orbFloat4 { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(6vw,-8vh) scale(1.15)} }
 .page { position: relative; z-index: 4; max-width: 1340px; margin: 0 auto; padding: 28px 24px 70px; }
-
-/* ── Glass Card ── */
-.card {
-  position: relative;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  backdrop-filter: blur(32px) saturate(200%) brightness(1.05);
-  -webkit-backdrop-filter: blur(32px) saturate(200%) brightness(1.05);
-  box-shadow: 0 1px 0 0 rgba(255,255,255,0.07) inset, 0 12px 40px rgba(0,0,0,0.55);
-  transition: border-color 0.3s, box-shadow 0.3s;
-  overflow: hidden;
-}
-.card::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 1px;
-  background: var(--accent-line);
-  pointer-events: none;
-  z-index: 1;
-}
-.card:hover {
-  border-color: rgba(99,179,255,0.28);
-  box-shadow: 0 1px 0 0 rgba(255,255,255,0.09) inset, 0 16px 56px rgba(0,0,0,0.65), 0 0 40px rgba(59,130,246,0.06);
-}
-
-/* ── Header ── */
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 28px;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
+.card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); backdrop-filter: blur(32px) saturate(200%) brightness(1.05); -webkit-backdrop-filter: blur(32px) saturate(200%) brightness(1.05); box-shadow: 0 1px 0 0 rgba(255,255,255,0.07) inset, 0 12px 40px rgba(0,0,0,0.55); transition: border-color 0.3s, box-shadow 0.3s; overflow: hidden; }
+.card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--accent-line); pointer-events: none; z-index: 1; }
+.card:hover { border-color: rgba(99,179,255,0.28); box-shadow: 0 1px 0 0 rgba(255,255,255,0.09) inset, 0 16px 56px rgba(0,0,0,0.65); }
+.header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; gap: 16px; flex-wrap: wrap; }
 .header-brand { display: flex; flex-direction: column; gap: 6px; }
-
-.logo {
-  font-size: clamp(1.7rem, 4vw, 2.5rem);
-  font-weight: 900;
-  letter-spacing: -0.045em;
-  background: linear-gradient(135deg, #67e8f9 0%, #818cf8 38%, #c084fc 62%, #34d399 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  line-height: 1.05;
-  filter: drop-shadow(0 0 28px rgba(129,140,248,0.5)) drop-shadow(0 0 8px rgba(103,232,249,0.3));
-}
-
-.logo-sub {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.service-tag {
-  font-size: 0.62rem;
-  font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 20px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  box-shadow: 0 0 12px rgba(0,0,0,0.3);
-}
-.tag-vt    { background: rgba(16,185,129,0.14); color: #4ade80; border: 1px solid rgba(74,222,128,0.3); box-shadow: 0 0 10px rgba(74,222,128,0.15); }
-.tag-abuse { background: rgba(251,191,36,0.13); color: #fcd34d; border: 1px solid rgba(252,211,77,0.3); box-shadow: 0 0 10px rgba(252,211,77,0.12); }
-.tag-talos { background: rgba(129,140,248,0.14); color: #a5b4fc; border: 1px solid rgba(165,180,252,0.3); box-shadow: 0 0 10px rgba(165,180,252,0.12); }
-
+.logo { font-size: clamp(1.7rem, 4vw, 2.5rem); font-weight: 900; letter-spacing: -0.045em; background: linear-gradient(135deg, #67e8f9 0%, #818cf8 38%, #c084fc 62%, #34d399 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; line-height: 1.05; filter: drop-shadow(0 0 28px rgba(129,140,248,0.5)); }
+.logo-sub { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.service-tag { font-size: 0.62rem; font-weight: 700; padding: 3px 9px; border-radius: 20px; letter-spacing: 0.07em; text-transform: uppercase; }
+.tag-vt    { background: rgba(16,185,129,0.14); color: #4ade80; border: 1px solid rgba(74,222,128,0.3); }
+.tag-abuse { background: rgba(251,191,36,0.13); color: #fcd34d; border: 1px solid rgba(252,211,77,0.3); }
+.tag-talos { background: rgba(129,140,248,0.14); color: #a5b4fc; border: 1px solid rgba(165,180,252,0.3); }
+.tag-mb    { background: rgba(239,68,68,0.14); color: #fca5a5; border: 1px solid rgba(252,165,165,0.3); }
+.tag-tf    { background: rgba(217,70,239,0.14); color: #e879f9; border: 1px solid rgba(232,121,249,0.3); }
+.tag-otx   { background: rgba(167,139,250,0.14); color: #c4b5fd; border: 1px solid rgba(196,181,253,0.3); }
+.tag-circl { background: rgba(6,182,212,0.14); color: #67e8f9; border: 1px solid rgba(103,232,249,0.3); }
 .header-actions { display: flex; gap: 8px; align-items: center; padding-top: 4px; }
-
-/* ── Buttons ── */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.18s cubic-bezier(0.4,0,0.2,1);
-  white-space: nowrap;
-  padding: 0.5rem 1rem;
-  position: relative;
-  overflow: hidden;
-}
-.btn::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: white;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.btn:active::after { opacity: 0.07; }
-
-.btn-primary {
-  background: linear-gradient(135deg, #1d4ed8 0%, #4f46e5 50%, #7c3aed 100%);
-  color: white;
-  box-shadow: 0 0 28px rgba(79,70,229,0.5), 0 2px 12px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.15) inset;
-  animation: btnPulse 2.5s ease infinite;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-@keyframes btnPulse {
-  0%,100% { box-shadow: 0 0 28px rgba(79,70,229,0.5), 0 2px 12px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.15) inset; }
-  50%      { box-shadow: 0 0 48px rgba(124,58,237,0.65), 0 2px 12px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.15) inset; }
-}
-.btn-primary:hover:not(:disabled) {
-  transform: translateY(-2px) scale(1.02);
-  box-shadow: 0 0 60px rgba(124,58,237,0.7), 0 8px 24px rgba(0,0,0,0.6), 0 1px 0 rgba(255,255,255,0.2) inset;
-  animation: none;
-}
-.btn-primary:disabled { opacity: 0.3; cursor: not-allowed; transform: none; animation: none; }
-
-.btn-success {
-  background: linear-gradient(135deg, #10b981, #059669);
-  color: white;
-  box-shadow: 0 0 16px rgba(16,185,129,0.25);
-}
-.btn-success:hover { transform: translateY(-1px); box-shadow: 0 0 24px rgba(16,185,129,0.4); }
-
-.btn-warning {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: white;
-  box-shadow: 0 0 16px rgba(245,158,11,0.25);
-}
-.btn-warning:hover:not(:disabled) { transform: translateY(-1px); }
-.btn-warning:disabled { opacity: 0.35; cursor: not-allowed; }
-
-.btn-danger {
-  background: linear-gradient(135deg, #ef4444, #dc2626);
-  color: white;
-  box-shadow: 0 0 16px rgba(239,68,68,0.2);
-}
-.btn-danger:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 0 24px rgba(239,68,68,0.35); }
+.mode-tabs { display: flex; gap: 4px; margin-bottom: 20px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); border-radius: 12px; padding: 5px; width: fit-content; }
+.mode-tab { padding: 9px 20px; border-radius: 8px; font-size: 0.82rem; font-weight: 700; cursor: pointer; color: var(--text-muted); transition: all 0.2s; user-select: none; display: flex; align-items: center; gap: 6px; }
+.mode-tab:hover { color: var(--text); }
+.mode-tab.active { background: linear-gradient(135deg, #1d4ed8, #7c3aed); color: white; box-shadow: 0 0 20px rgba(79,70,229,0.4); }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: none; border-radius: var(--radius-sm); font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: all 0.18s; white-space: nowrap; padding: 0.5rem 1rem; position: relative; }
+.btn-primary { background: linear-gradient(135deg, #1d4ed8 0%, #4f46e5 50%, #7c3aed 100%); color: white; box-shadow: 0 0 28px rgba(79,70,229,0.5), 0 2px 12px rgba(0,0,0,0.5); font-weight: 700; }
+.btn-primary:hover:not(:disabled) { transform: translateY(-2px) scale(1.02); box-shadow: 0 0 60px rgba(124,58,237,0.7), 0 8px 24px rgba(0,0,0,0.6); }
+.btn-primary:disabled { opacity: 0.3; cursor: not-allowed; }
+.btn-warning { background: linear-gradient(135deg, #f59e0b, #d97706); color: white; }
+.btn-danger  { background: linear-gradient(135deg, #ef4444, #dc2626); color: white; }
+.btn-danger:hover:not(:disabled) { transform: translateY(-1px); }
 .btn-danger:disabled { opacity: 0.35; cursor: not-allowed; }
-
-.btn-ghost {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--text);
-}
-.btn-ghost:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--border-bright);
-  transform: translateY(-1px);
-}
+.btn-ghost { background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+.btn-ghost:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-bright); }
 .btn-ghost:disabled { opacity: 0.4; cursor: not-allowed; }
-
 .btn-sm { padding: 0.3rem 0.7rem; font-size: 0.75rem; gap: 4px; }
-.btn-xs { padding: 0.18rem 0.5rem; font-size: 0.7rem; gap: 3px; }
-
-/* ── API Keys Section ── */
-.collapsible-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 14px 18px;
-  cursor: pointer;
-  user-select: none;
-  border-radius: var(--radius);
-  transition: background 0.15s;
-}
+.btn-xs { padding: 0.18rem 0.5rem; font-size: 0.7rem; }
+.collapsible-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; cursor: pointer; user-select: none; border-radius: var(--radius); }
 .collapsible-header:hover { background: var(--surface-hover); }
-
-.collapsible-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.875rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-
-.collapsible-icon {
-  width: 30px; height: 30px;
-  border-radius: 8px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 0.95rem;
-  background: linear-gradient(135deg, rgba(59,130,246,0.2), rgba(139,92,246,0.2));
-  border: 1px solid rgba(59,130,246,0.2);
-  flex-shrink: 0;
-}
-
-.collapsible-meta {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
-.chevron-icon {
-  width: 18px; height: 18px;
-  color: var(--text-muted);
-  transition: transform 0.3s cubic-bezier(0.4,0,0.2,1);
-  flex-shrink: 0;
-}
+.collapsible-title { display: flex; align-items: center; gap: 10px; font-size: 0.875rem; font-weight: 700; }
+.collapsible-icon { width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, rgba(59,130,246,0.2), rgba(139,92,246,0.2)); border: 1px solid rgba(59,130,246,0.2); }
+.collapsible-meta { font-size: 0.72rem; color: var(--text-muted); font-weight: 500; }
+.chevron-icon { width: 18px; height: 18px; color: var(--text-muted); transition: transform 0.3s; }
 .chevron-icon.open { transform: rotate(180deg); }
-
-.collapsible-body {
-  overflow: hidden;
-  transition: max-height 0.4s cubic-bezier(0.4,0,0.2,1), opacity 0.3s;
-  max-height: 800px;
-  opacity: 1;
-}
+.collapsible-body { overflow: hidden; transition: max-height 0.4s, opacity 0.3s; max-height: 1100px; opacity: 1; }
 .collapsible-body.closed { max-height: 0; opacity: 0; }
-
-.api-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 16px;
-  padding: 4px 18px 16px;
-}
-
-.api-service-block {
-  background: rgba(0,0,0,0.2);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px;
-  transition: border-color 0.2s;
-}
-.api-service-block:hover { border-color: var(--border-bright); }
-
-.api-service-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.api-service-name {
-  font-size: 0.8rem;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.api-service-name .dot-indicator {
-  width: 7px; height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.api-limit-badge {
-  font-size: 0.65rem;
-  padding: 2px 7px;
-  border-radius: 12px;
-  background: rgba(255,255,255,0.05);
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-}
-
+.api-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; padding: 4px 18px 16px; }
+.api-service-block { background: rgba(0,0,0,0.2); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+.api-service-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.api-service-name { font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+.api-service-name .dot-indicator { width: 7px; height: 7px; border-radius: 50%; }
+.api-limit-badge { font-size: 0.65rem; padding: 2px 7px; border-radius: 12px; background: rgba(255,255,255,0.05); color: var(--text-muted); border: 1px solid var(--border); }
 .key-row { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
 .key-num { font-size: 0.65rem; color: var(--text-dim); font-weight: 600; min-width: 18px; text-align: right; }
-.key-status { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-.key-filled { background: var(--green); box-shadow: 0 0 6px rgba(16,185,129,0.5); }
+.key-status { width: 6px; height: 6px; border-radius: 50%; }
+.key-filled { background: var(--green); }
 .key-empty { background: var(--text-dim); }
-.key-limited { background: var(--yellow); box-shadow: 0 0 6px rgba(245,158,11,0.5); }
-
-.key-input {
-  flex: 1;
-  background: rgba(0,0,0,0.3);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 5px 8px;
-  font-size: 0.72rem;
-  font-family: 'Courier New', monospace;
-  transition: border-color 0.15s, box-shadow 0.15s;
-  outline: none;
-}
+.key-input { flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 0.72rem; font-family: 'Courier New', monospace; outline: none; }
 .key-input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-glow); }
-.key-input::placeholder { color: var(--text-dim); font-family: 'Segoe UI', sans-serif; }
-
-.icon-btn {
-  background: rgba(255,255,255,0.04);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  border-radius: 5px;
-  padding: 4px 6px;
-  cursor: pointer;
-  font-size: 0.7rem;
-  transition: all 0.15s;
-  flex-shrink: 0;
-}
-.icon-btn:hover { background: var(--surface-hover); color: var(--text); border-color: var(--border-bright); }
-.icon-btn.danger:hover { color: var(--red); border-color: rgba(239,68,68,0.4); }
-
-.api-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 18px 14px;
-  border-top: 1px solid var(--border);
-  margin-top: 2px;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.cors-section { padding: 0 18px 14px; }
-.cors-inner {
-  background: rgba(0,0,0,0.2);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px 14px;
-}
-.cors-label { font-size: 0.72rem; color: var(--text-muted); margin-bottom: 7px; display: flex; align-items: center; gap: 5px; }
-.cors-input-row { display: flex; gap: 8px; align-items: center; }
-
-/* ── Input Section ── */
+.icon-btn { background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--text-muted); border-radius: 5px; padding: 4px 6px; cursor: pointer; font-size: 0.7rem; }
+.icon-btn:hover { background: var(--surface-hover); color: var(--text); }
+.icon-btn.danger:hover { color: var(--red); }
+.api-footer { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px 14px; border-top: 1px solid var(--border); flex-wrap: wrap; gap: 8px; }
 .section { padding: 18px; }
-.section-title { font-size: 0.8rem; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-.section-title .icon { opacity: 0.7; }
-
+.section-title { font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .ip-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
 .ip-hint { font-size: 0.68rem; color: var(--text-dim); margin-left: auto; }
-
-.ip-textarea {
-  width: 100%;
-  background: rgba(0,0,0,0.25);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: 10px;
-  padding: 12px 14px;
-  font-size: 0.82rem;
-  font-family: 'Courier New', monospace;
-  resize: vertical;
-  outline: none;
-  transition: border-color 0.15s, box-shadow 0.15s;
-  min-height: 110px;
-  line-height: 1.6;
-}
+.ip-textarea { width: 100%; background: rgba(0,0,0,0.25); border: 1px solid var(--border); color: var(--text); border-radius: 10px; padding: 12px 14px; font-size: 0.82rem; font-family: 'Courier New', monospace; resize: vertical; outline: none; min-height: 110px; line-height: 1.6; }
 .ip-textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-glow); }
-.ip-textarea::placeholder { color: var(--text-dim); font-family: 'Segoe UI', sans-serif; font-size: 0.78rem; line-height: 1.6; }
-
-.csv-selector {
-  display: none;
-  margin-top: 10px;
-  background: rgba(59,130,246,0.06);
-  border: 1px solid rgba(59,130,246,0.2);
-  border-radius: 8px;
-  padding: 8px 12px;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-.csv-selector.show { display: flex; }
-.csv-selector select {
-  background: rgba(0,0,0,0.3);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: 5px;
-  padding: 3px 6px;
-  font-size: 0.72rem;
-  outline: none;
-  cursor: pointer;
-}
-
-/* ── Controls Bar ── */
+.ip-textarea::placeholder { color: var(--text-dim); font-family: 'Segoe UI', sans-serif; font-size: 0.78rem; }
 .controls-bar { padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .controls-divider { width: 1px; height: 28px; background: var(--border); }
 .controls-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .ctrl-label { font-size: 0.72rem; color: var(--text-muted); font-weight: 600; }
-
-.ctrl-select {
-  background: rgba(0,0,0,0.3);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 5px 8px;
-  font-size: 0.78rem;
-  outline: none;
-  cursor: pointer;
-  transition: border-color 0.15s;
-}
-.ctrl-select:focus { border-color: var(--blue); }
-
-.ctrl-input {
-  background: rgba(0,0,0,0.3);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 5px 8px;
-  font-size: 0.78rem;
-  width: 80px;
-  outline: none;
-  transition: border-color 0.15s;
-  text-align: center;
-}
-.ctrl-input:focus { border-color: var(--blue); }
-
-.svc-toggle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  transition: all 0.15s;
-  user-select: none;
-}
+.ctrl-select { background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 0.78rem; outline: none; cursor: pointer; }
+.ctrl-input { background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 0.78rem; width: 80px; outline: none; text-align: center; }
+.svc-toggle { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; color: var(--text-muted); cursor: pointer; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); user-select: none; }
 .svc-toggle:hover { border-color: var(--border-bright); color: var(--text); }
 .svc-toggle input[type=checkbox] { display: none; }
-.svc-toggle.active {
-  border-color: rgba(59,130,246,0.4);
-  background: rgba(59,130,246,0.08);
-  color: #93c5fd;
-}
-
+.svc-toggle.active { border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.08); color: #93c5fd; }
 .controls-right { margin-left: auto; display: flex; gap: 6px; }
-
-/* VT custom checkbox tick */
-#svcVT::after {
-  content: '';
-  position: absolute;
-  top: 50%; left: 50%;
-  transform: translate(-50%, -58%) rotate(45deg);
-  width: 4px; height: 7px;
-  border-right: 2px solid #fff;
-  border-bottom: 2px solid #fff;
-  display: none;
-}
-#svcVT:checked::after { display: block; }
-
-/* ── Progress ── */
-.progress-section {
-  padding: 0 18px 16px;
-  display: none;
-  animation: fadeIn 0.3s ease;
-}
+.progress-section { padding: 0 18px 16px; display: none; }
 .progress-section.show { display: block; }
 .progress-meta { display: flex; justify-content: space-between; margin-bottom: 6px; }
 .progress-meta span { font-size: 0.72rem; color: var(--text-muted); }
-.progress-track {
-  height: 8px;
-  background: rgba(255,255,255,0.05);
-  border-radius: 99px;
-  overflow: hidden;
-  position: relative;
-  box-shadow: 0 0 0 1px rgba(255,255,255,0.04) inset;
-}
-.progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #3b82f6, #8b5cf6, #06b6d4, #3b82f6);
-  background-size: 300% 100%;
-  border-radius: 99px;
-  transition: width 0.4s cubic-bezier(0.4,0,0.2,1);
-  animation: shimmer 2.5s linear infinite;
-  box-shadow: 0 0 12px rgba(139,92,246,0.6);
-}
+.progress-track { height: 8px; background: rgba(255,255,255,0.05); border-radius: 99px; overflow: hidden; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #8b5cf6, #06b6d4, #3b82f6); background-size: 300% 100%; border-radius: 99px; transition: width 0.4s; animation: shimmer 2.5s linear infinite; }
 @keyframes shimmer { 0%{ background-position:100% 0 } 100%{ background-position:-200% 0 } }
-.progress-detail { display: flex; gap: 16px; margin-top: 6px; }
-.progress-detail span { font-size: 0.7rem; color: var(--text-dim); }
-
-/* ── Stats Row ── */
-.stats-row {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 10px;
-  margin-bottom: 14px;
-  display: none;
-  animation: fadeUp 0.4s ease;
-}
+.stats-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 14px; display: none; }
 .stats-row.show { display: grid; }
-
-.stat-card {
-  border-radius: 12px;
-  padding: 14px 16px;
-  border: 1px solid;
-  text-align: center;
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  box-shadow: 0 2px 0 rgba(255,255,255,0.05) inset, 0 4px 20px rgba(0,0,0,0.4);
-  transition: transform 0.2s, box-shadow 0.2s;
-  cursor: default;
-}
-.stat-card:hover { transform: translateY(-3px); box-shadow: 0 2px 0 rgba(255,255,255,0.07) inset, 0 8px 32px rgba(0,0,0,0.5); }
-.stat-clean      { background: rgba(16,185,129,0.10); border-color: rgba(16,185,129,0.30); box-shadow: 0 0 30px rgba(16,185,129,0.08) inset, 0 4px 20px rgba(0,0,0,0.4); }
-.stat-suspicious { background: rgba(245,158,11,0.10); border-color: rgba(245,158,11,0.30); box-shadow: 0 0 30px rgba(245,158,11,0.08) inset, 0 4px 20px rgba(0,0,0,0.4); }
-.stat-malicious  { background: rgba(239,68,68,0.10);  border-color: rgba(239,68,68,0.30);  box-shadow: 0 0 30px rgba(239,68,68,0.08)  inset, 0 4px 20px rgba(0,0,0,0.4); }
-.stat-error      { background: rgba(100,116,139,0.09); border-color: rgba(100,116,139,0.24); box-shadow: 0 4px 20px rgba(0,0,0,0.4); }
-.stat-total      { background: rgba(99,102,241,0.10); border-color: rgba(99,102,241,0.30); box-shadow: 0 0 30px rgba(99,102,241,0.08) inset, 0 4px 20px rgba(0,0,0,0.4); }
-
-.stat-num {
-  font-size: 2rem;
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  line-height: 1;
-  margin-bottom: 5px;
-  transition: transform 0.2s;
-}
-.stat-card:hover .stat-num { transform: scale(1.06); }
-.stat-clean .stat-num      { color: #4ade80; text-shadow: 0 0 20px rgba(74,222,128,0.4); }
-.stat-suspicious .stat-num { color: #fbbf24; text-shadow: 0 0 20px rgba(251,191,36,0.4); }
-.stat-malicious .stat-num  { color: #f87171; text-shadow: 0 0 20px rgba(248,113,113,0.4); }
+.stat-card { border-radius: 12px; padding: 14px 16px; border: 1px solid; text-align: center; backdrop-filter: blur(28px); }
+.stat-clean      { background: rgba(16,185,129,0.10); border-color: rgba(16,185,129,0.30); }
+.stat-suspicious { background: rgba(245,158,11,0.10); border-color: rgba(245,158,11,0.30); }
+.stat-malicious  { background: rgba(239,68,68,0.10);  border-color: rgba(239,68,68,0.30); }
+.stat-error      { background: rgba(100,116,139,0.09); border-color: rgba(100,116,139,0.24); }
+.stat-total      { background: rgba(99,102,241,0.10); border-color: rgba(99,102,241,0.30); }
+.stat-num { font-size: 2rem; font-weight: 900; letter-spacing: -0.04em; line-height: 1; margin-bottom: 5px; }
+.stat-clean .stat-num      { color: #4ade80; }
+.stat-suspicious .stat-num { color: #fbbf24; }
+.stat-malicious .stat-num  { color: #f87171; }
 .stat-error .stat-num      { color: var(--text-muted); }
-.stat-total .stat-num      { color: #818cf8; text-shadow: 0 0 20px rgba(129,140,248,0.4); }
+.stat-total .stat-num      { color: #818cf8; }
 .stat-label { font-size: 0.62rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; }
-
-/* ── Results Table ── */
-.results-card { display: none; animation: fadeUp 0.4s ease; }
+.results-card { display: none; }
 .results-card.show { display: block; }
-
-.results-toolbar {
-  padding: 14px 18px 10px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  border-bottom: 1px solid var(--border);
-}
-
+.results-toolbar { padding: 14px 18px 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); }
 .filter-tabs { display: flex; gap: 2px; background: rgba(0,0,0,0.2); border-radius: 8px; padding: 3px; }
-.filter-tab {
-  padding: 5px 12px;
-  border-radius: 6px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
-  color: var(--text-muted);
-  transition: all 0.18s;
-  white-space: nowrap;
-  user-select: none;
-}
+.filter-tab { padding: 5px 12px; border-radius: 6px; font-size: 0.72rem; font-weight: 600; cursor: pointer; color: var(--text-muted); user-select: none; }
 .filter-tab:hover { color: var(--text); }
 .filter-tab.active { background: var(--surface-hover); color: var(--text); }
 .filter-tab.active.mal { background: rgba(239,68,68,0.15); color: #f87171; }
 .filter-tab.active.sus { background: rgba(245,158,11,0.12); color: #fbbf24; }
 .filter-tab.active.clean { background: rgba(16,185,129,0.12); color: #34d399; }
 .filter-tab.active.err { background: rgba(100,116,139,0.12); color: var(--text-muted); }
-
-.search-box {
-  position: relative;
-  flex-shrink: 0;
-}
-.search-box::before {
-  content: '⌕';
-  position: absolute;
-  left: 9px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-dim);
-  font-size: 0.9rem;
-  pointer-events: none;
-}
-.search-input {
-  background: rgba(0,0,0,0.25);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: 7px;
-  padding: 6px 10px 6px 26px;
-  font-size: 0.75rem;
-  width: 170px;
-  outline: none;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
+.search-box { position: relative; flex-shrink: 0; }
+.search-box::before { content: '⌕'; position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--text-dim); pointer-events: none; }
+.search-input { background: rgba(0,0,0,0.25); border: 1px solid var(--border); color: var(--text); border-radius: 7px; padding: 6px 10px 6px 26px; font-size: 0.75rem; width: 190px; outline: none; }
 .search-input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-glow); }
-.search-input::placeholder { color: var(--text-dim); }
-
 .results-right { margin-left: auto; display: flex; gap: 6px; }
-
-/* Table */
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
-thead th {
-  background: rgba(4, 8, 22, 0.7);
-  color: var(--text-muted);
-  font-weight: 700;
-  font-size: 0.63rem;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  padding: 11px 14px;
-  border-bottom: 1px solid rgba(255,255,255,0.07);
-  text-align: left;
-  cursor: pointer;
-  white-space: nowrap;
-  user-select: none;
-  transition: color 0.15s, background 0.15s;
-}
+thead th { background: rgba(4, 8, 22, 0.7); color: var(--text-muted); font-weight: 700; font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.09em; padding: 11px 14px; border-bottom: 1px solid rgba(255,255,255,0.07); text-align: left; cursor: pointer; white-space: nowrap; user-select: none; }
 thead th:hover { color: var(--text); background: rgba(6,12,28,0.8); }
-thead th.sorted { color: #93c5fd; }
-thead th.sorted::after { content: ' ↑'; font-size: 0.6rem; }
-thead th.sorted.desc::after { content: ' ↓'; }
-
-tbody tr {
-  border-bottom: 1px solid rgba(255,255,255,0.035);
-  transition: background 0.12s;
-}
+tbody tr { border-bottom: 1px solid rgba(255,255,255,0.035); }
 tbody tr:nth-child(even) { background: rgba(255,255,255,0.012); }
 tbody tr:hover { background: rgba(99,130,255,0.07); }
-tbody tr:last-child { border-bottom: none; }
 td { padding: 10px 14px; vertical-align: middle; }
-td.mono { font-family: 'SF Mono', 'Cascadia Code', 'Courier New', monospace; font-size: 0.74rem; letter-spacing: 0.01em; }
-
-/* Score cells */
+td.mono { font-family: 'SF Mono', 'Courier New', monospace; font-size: 0.74rem; }
 .score-wrap { display: inline-flex; align-items: center; gap: 6px; }
-.score-bar { width: 42px; height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; display: inline-block; }
-.score-fill { height: 100%; border-radius: 2px; transition: width 0.4s ease; }
-
-/* Badges */
-.badge {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 2px 8px; border-radius: 20px; font-size: 0.67rem;
-  font-weight: 700; letter-spacing: 0.02em; white-space: nowrap;
-}
+.score-bar { width: 42px; height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; }
+.score-fill { height: 100%; border-radius: 2px; transition: width 0.4s; }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 20px; font-size: 0.67rem; font-weight: 700; white-space: nowrap; }
 .badge-clean { background: rgba(16,185,129,0.12); color: #34d399; border: 1px solid rgba(16,185,129,0.25); }
 .badge-suspicious { background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.25); }
 .badge-malicious { background: rgba(239,68,68,0.12); color: #f87171; border: 1px solid rgba(239,68,68,0.25); }
 .badge-error { background: rgba(100,116,139,0.1); color: var(--text-muted); border: 1px solid rgba(100,116,139,0.2); }
 .badge-pending { background: rgba(59,130,246,0.1); color: #60a5fa; border: 1px solid rgba(59,130,246,0.2); }
 .badge-scanning { background: rgba(139,92,246,0.1); color: #a78bfa; border: 1px solid rgba(139,92,246,0.2); animation: pulse-badge 1.2s ease infinite; }
+.badge-unknown { background: rgba(148,163,184,0.1); color: #94a3b8; border: 1px solid rgba(148,163,184,0.25); }
 @keyframes pulse-badge { 0%,100%{opacity:1} 50%{opacity:0.6} }
-
-/* Link buttons in table */
-.link-btn {
-  display: inline-flex; align-items: center;
-  padding: 2px 7px; border-radius: 5px;
-  font-size: 0.65rem; font-weight: 600;
-  text-decoration: none;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  background: rgba(255,255,255,0.03);
-  transition: all 0.15s;
-  white-space: nowrap;
-}
-.link-btn:hover { border-color: var(--border-bright); color: var(--text); background: var(--surface-hover); }
-
-/* Pagination */
-.pagination {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 12px 18px;
-  border-top: 1px solid var(--border);
-  flex-wrap: wrap; gap: 8px;
-}
+.link-btn { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 5px; font-size: 0.65rem; font-weight: 600; text-decoration: none; border: 1px solid var(--border); color: var(--text-muted); background: rgba(255,255,255,0.03); }
+.link-btn:hover { border-color: var(--border-bright); color: var(--text); }
+.pagination { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-top: 1px solid var(--border); flex-wrap: wrap; gap: 8px; }
 .page-info { font-size: 0.7rem; color: var(--text-muted); }
 .page-btns { display: flex; gap: 3px; }
-
-/* ── Spinner ── */
-.spinner {
-  display: inline-block;
-  width: 12px; height: 12px;
-  border: 2px solid rgba(255,255,255,0.1);
-  border-top-color: var(--blue);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-  vertical-align: middle;
-}
+.spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid rgba(255,255,255,0.1); border-top-color: var(--blue); border-radius: 50%; animation: spin 0.7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-
-/* ── Notifications ── */
-.notif-stack {
-  position: fixed;
-  top: 20px; right: 20px;
-  z-index: 9999;
-  display: flex; flex-direction: column; gap: 8px;
-  pointer-events: none;
-  max-width: 340px;
-}
-.notif {
-  padding: 10px 14px;
-  border-radius: 10px;
-  font-size: 0.78rem;
-  font-weight: 500;
-  pointer-events: auto;
-  backdrop-filter: blur(12px);
-  animation: notifIn 0.3s cubic-bezier(0.34,1.56,0.64,1);
-  display: flex; align-items: flex-start; gap: 8px;
-  border: 1px solid;
-  box-shadow: var(--shadow);
-}
+.notif-stack { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: 340px; }
+.notif { padding: 10px 14px; border-radius: 10px; font-size: 0.78rem; font-weight: 500; pointer-events: auto; backdrop-filter: blur(12px); animation: notifIn 0.3s cubic-bezier(0.34,1.56,0.64,1); display: flex; align-items: flex-start; gap: 8px; border: 1px solid; box-shadow: var(--shadow); }
 @keyframes notifIn { from { transform: translateX(110%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 .notif-info { background: rgba(30,58,95,0.95); border-color: rgba(59,130,246,0.4); color: #93c5fd; }
 .notif-success { background: rgba(6,46,35,0.95); border-color: rgba(16,185,129,0.4); color: #6ee7b7; }
 .notif-error { background: rgba(69,10,10,0.95); border-color: rgba(239,68,68,0.4); color: #fca5a5; }
 .notif-warn { background: rgba(69,26,3,0.95); border-color: rgba(245,158,11,0.4); color: #fcd34d; }
-
-/* ── Animations ── */
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes borderGlow {
-  0%,100% { box-shadow: 0 0 0 1px rgba(59,130,246,0.0), 0 8px 32px rgba(0,0,0,0.5); }
-  50%      { box-shadow: 0 0 0 1px rgba(59,130,246,0.18), 0 8px 48px rgba(59,130,246,0.08); }
-}
-
-/* ── Scrollbar ── */
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 3px; }
-
-/* ── Utility ── */
 .hidden { display: none !important; }
-.text-green { color: var(--green); }
-.text-yellow { color: var(--yellow); }
-.text-red { color: var(--red); }
-.text-blue { color: var(--blue); }
-.text-muted { color: var(--text-muted); }
-.text-dim { color: var(--text-dim); }
-.fw-bold { font-weight: 700; }
-
-.gap-2 { gap: 8px; }
-.mb-3 { margin-bottom: 12px; }
-.mb-4 { margin-bottom: 16px; }
-
 @media (max-width: 600px) {
   .stats-row { grid-template-columns: repeat(3,1fr); }
   .stats-row .stat-total, .stats-row .stat-error { display: none; }
   .ip-hint { display: none; }
   .header { flex-direction: column; }
+  .mode-tabs { width: 100%; }
+  .mode-tab { flex: 1; justify-content: center; }
 }
 </style>
 </head>
 <body>
-
-<div id="bg">
-  <div class="orb orb-1"></div>
-  <div class="orb orb-2"></div>
-  <div class="orb orb-3"></div>
-  <div class="orb orb-4"></div>
-</div>
-
+<div id="bg"><div class="orb orb-1"></div><div class="orb orb-2"></div><div class="orb orb-3"></div><div class="orb orb-4"></div></div>
 <div class="notif-stack" id="notifStack"></div>
-
 <div class="page">
 
-<!-- ── Header ── -->
 <div class="header">
   <div class="header-brand">
-    <div class="logo">IP Reputation Scanner</div>
+    <div class="logo">SOC Threat Scanner</div>
     <div class="logo-sub">
-      <span class="service-tag tag-vt">VirusTotal</span>
+      <span class="service-tag tag-vt">VirusTotal (IP)</span>
       <span class="service-tag tag-abuse">AbuseIPDB</span>
+      <span class="service-tag tag-talos">GreyNoise / Talos</span>
+      <span class="service-tag tag-mb">MalwareBazaar</span>
+      <span class="service-tag tag-tf">ThreatFox</span>
+      <span class="service-tag tag-otx">AlienVault OTX</span>
+      <span class="service-tag tag-circl">CIRCL NSRL</span>
     </div>
   </div>
   <div class="header-actions">
+    <button class="btn btn-ghost btn-sm" onclick="testProxy()" title="Diagnose deployment">🔌 Test Proxy</button>
     <button class="btn btn-ghost btn-sm" onclick="toggleTheme()" id="themeBtn">☀ Light</button>
     <button class="btn btn-ghost btn-sm" onclick="resetAll()" style="color:var(--red)">✕ Reset</button>
   </div>
 </div>
 
-<!-- ── API Keys (collapsible) ── -->
+<div class="mode-tabs">
+  <div class="mode-tab active" data-mode="ip" onclick="switchMode('ip')">🌐 IP Reputation</div>
+  <div class="mode-tab" data-mode="hash" onclick="switchMode('hash')">#️⃣ Hash Scanner</div>
+</div>
+
+<!-- API Keys -->
 <div class="card mb-4" id="apiCard">
   <div class="collapsible-header" onclick="toggleAPI()">
     <div class="collapsible-title">
       <div class="collapsible-icon">🔑</div>
       <span>API Keys &amp; Configuration</span>
       <span class="collapsible-meta" id="apiStatusMeta">No keys configured</span>
-      <span id="savedPulse" style="display:none;font-size:0.65rem;color:#34d399;font-weight:600;animation:pulse-badge 1s ease 1">✓ saved</span>
+      <span id="savedPulse" style="display:none;font-size:0.65rem;color:#34d399;font-weight:600">✓ saved</span>
     </div>
-    <svg class="chevron-icon" id="apiChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-      <polyline points="6 9 12 15 18 9"/>
-    </svg>
+    <svg class="chevron-icon" id="apiChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
   </div>
-
   <div class="collapsible-body closed" id="apiBody">
     <div class="api-grid">
-
-      <!-- VirusTotal -->
       <div class="api-service-block">
         <div class="api-service-head">
-          <div class="api-service-name" style="color:#34d399">
-            <span class="dot-indicator" style="background:#34d399;box-shadow:0 0 6px rgba(52,211,153,0.6)"></span>
-            VirusTotal
-          </div>
+          <div class="api-service-name" style="color:#34d399"><span class="dot-indicator" style="background:#34d399"></span>VirusTotal (IP only)</div>
           <div style="display:flex;gap:6px;align-items:center">
             <span class="api-limit-badge">4 req/min free</span>
             <a href="https://www.virustotal.com/gui/user/me/apikey" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a>
@@ -900,14 +250,9 @@ td.mono { font-family: 'SF Mono', 'Cascadia Code', 'Courier New', monospace; fon
         </div>
         <div id="vt-keys"></div>
       </div>
-
-      <!-- AbuseIPDB -->
       <div class="api-service-block">
         <div class="api-service-head">
-          <div class="api-service-name" style="color:#fbbf24">
-            <span class="dot-indicator" style="background:#fbbf24;box-shadow:0 0 6px rgba(251,191,36,0.6)"></span>
-            AbuseIPDB
-          </div>
+          <div class="api-service-name" style="color:#fbbf24"><span class="dot-indicator" style="background:#fbbf24"></span>AbuseIPDB</div>
           <div style="display:flex;gap:6px;align-items:center">
             <span class="api-limit-badge">1K/day free</span>
             <a href="https://www.abuseipdb.com/account/api" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a>
@@ -915,11 +260,28 @@ td.mono { font-family: 'SF Mono', 'Cascadia Code', 'Courier New', monospace; fon
         </div>
         <div id="abuse-keys"></div>
       </div>
-
+      <div class="api-service-block">
+        <div class="api-service-head">
+          <div class="api-service-name" style="color:#fca5a5"><span class="dot-indicator" style="background:#fca5a5"></span>abuse.ch (MB + TF)</div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <span class="api-limit-badge">free</span>
+            <a href="https://auth.abuse.ch/" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a>
+          </div>
+        </div>
+        <div id="mb-keys"></div>
+      </div>
+      <div class="api-service-block">
+        <div class="api-service-head">
+          <div class="api-service-name" style="color:#c4b5fd"><span class="dot-indicator" style="background:#c4b5fd"></span>AlienVault OTX</div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <span class="api-limit-badge">free</span>
+            <a href="https://otx.alienvault.com/api" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a>
+          </div>
+        </div>
+        <div id="otx-keys"></div>
+      </div>
       <input type="hidden" id="corsProxy" value="https://ip-reputation-scanner-avl5.onrender.com">
-
     </div>
-
     <div class="api-footer">
       <div style="display:flex;gap:6px">
         <button class="btn btn-ghost btn-sm" onclick="toggleAllKeys()">👁 Toggle Visibility</button>
@@ -930,180 +292,192 @@ td.mono { font-family: 'SF Mono', 'Cascadia Code', 'Courier New', monospace; fon
   </div>
 </div>
 
-<!-- ── IP Input ── -->
-<div class="card mb-4">
-  <div class="section">
-    <div class="section-title">
-      <span class="icon">📋</span>
-      IPs &amp; Domains
-      <span id="ipCountBadge" class="badge badge-pending" style="display:none"></span>
-    </div>
-    <div class="ip-toolbar">
-      <button class="btn btn-ghost btn-sm" onclick="document.getElementById('csvFile').click()">📄 Import CSV / TXT</button>
-      <input type="file" id="csvFile" accept=".csv,.txt" class="hidden" onchange="handleCSVUpload(event)">
-      <button class="btn btn-ghost btn-sm" onclick="loadSamples()">📂 Load Samples</button>
-      <button class="btn btn-ghost btn-sm" onclick="deduplicateIPs()">✓ Deduplicate</button>
-      <button class="btn btn-ghost btn-sm" onclick="clearIPs()" style="color:var(--red)">✕ Clear</button>
-      <span class="ip-hint">Accepts: comma · space · newline · quotes · IPv4, IPv6 &amp; domains</span>
-    </div>
-    <textarea id="ipInput" class="ip-textarea" rows="6"
-      placeholder="Paste IPs or domains — any separator works:&#10;&#10;1.1.1.1   8.8.8.8, 185.220.101.45&#10;example.com, malware.com evil-domain.net&#10;&#10;Or upload a CSV / TXT file above."
-      oninput="updateIPCount()"></textarea>
-    <div class="csv-selector" id="csvSelector">
-      <span>CSV column:</span>
-      <select id="csvColumn"></select>
-      <button class="btn btn-primary btn-xs" onclick="applyCSVColumn()">Apply</button>
+<!-- IP MODE -->
+<div id="modeIP">
+  <div class="card mb-4">
+    <div class="section">
+      <div class="section-title"><span>📋</span> IPs &amp; Domains <span id="ipCountBadge" class="badge badge-pending" style="display:none"></span></div>
+      <div class="ip-toolbar">
+        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('csvFile').click()">📄 Import CSV / TXT</button>
+        <input type="file" id="csvFile" accept=".csv,.txt" class="hidden" onchange="handleCSVUpload(event)">
+        <button class="btn btn-ghost btn-sm" onclick="loadSamples()">📂 Load Samples</button>
+        <button class="btn btn-ghost btn-sm" onclick="deduplicateIPs()">✓ Deduplicate</button>
+        <button class="btn btn-ghost btn-sm" onclick="clearIPs()" style="color:var(--red)">✕ Clear</button>
+        <span class="ip-hint">IPv4 · IPv6 · domains</span>
+      </div>
+      <textarea id="ipInput" class="ip-textarea" rows="6" placeholder="Paste IPs or domains — any separator works:&#10;&#10;1.1.1.1   8.8.8.8, 185.220.101.45&#10;example.com, malware.com" oninput="updateIPCount()"></textarea>
     </div>
   </div>
-</div>
-
-<!-- ── Controls ── -->
-<div class="card mb-4">
-  <div class="controls-bar">
-    <button id="btnStart" class="btn btn-primary" onclick="startScan()">▶ Start Scan</button>
-    <button id="btnPause" class="btn btn-warning" onclick="togglePause()" disabled>⏸ Pause</button>
-    <button id="btnStop" class="btn btn-danger" onclick="stopScan()" disabled>■ Stop</button>
-
-    <div class="controls-divider"></div>
-
-    <div class="controls-options">
-      <span class="ctrl-label">Workers</span>
-      <select id="concurrency" class="ctrl-select" onchange="saveSettings()">
-        <option value="5">5</option>
-        <option value="10">10</option>
-        <option value="20">20</option>
-        <option value="30" selected>30</option>
-        <option value="50">50</option>
-        <option value="100">100</option>
-      </select>
-
-      <span class="ctrl-label">VT Delay (ms)</span>
-      <input type="number" id="vtDelay" class="ctrl-input" value="15000" min="1000" max="120000" step="1000" onchange="saveSettings()">
-
+  <div class="card mb-4">
+    <div class="controls-bar">
+      <button id="btnStart" class="btn btn-primary" onclick="startScan()">▶ Start Scan</button>
+      <button id="btnPause" class="btn btn-warning" onclick="togglePause()" disabled>⏸ Pause</button>
+      <button id="btnStop" class="btn btn-danger" onclick="stopScan()" disabled>■ Stop</button>
       <div class="controls-divider"></div>
-
-      <label class="svc-toggle active" id="lbl-abuse">
-        <input type="checkbox" id="svcAbuse" checked onchange="updateSvcToggle('abuse')"> AbuseIPDB
+      <div class="controls-options">
+        <span class="ctrl-label">Workers</span>
+        <select id="concurrency" class="ctrl-select" onchange="saveSettings()">
+          <option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="30" selected>30</option><option value="50">50</option><option value="100">100</option>
+        </select>
+        <span class="ctrl-label">VT Delay (ms)</span>
+        <input type="number" id="vtDelay" class="ctrl-input" value="15000" min="1000" max="120000" step="1000" onchange="saveSettings()">
+        <div class="controls-divider"></div>
+        <label class="svc-toggle active" id="lbl-abuse"><input type="checkbox" id="svcAbuse" checked onchange="updateSvcToggle('abuse')"> AbuseIPDB</label>
+        <label class="svc-toggle active" id="lbl-talos"><input type="checkbox" id="svcTalos" checked onchange="updateSvcToggle('talos')"> GreyNoise</label>
+      </div>
+      <div class="controls-divider"></div>
+      <label for="svcVT" id="btnVT" style="display:inline-flex;align-items:center;gap:8px;padding:7px 16px;border-radius:8px;cursor:pointer;font-size:0.78rem;font-weight:700;border:1.5px solid rgba(99,102,241,0.3);background:rgba(99,102,241,0.06);color:#94a3b8;user-select:none">
+        <input type="checkbox" id="svcVT" onchange="updateSvcToggle('vt')" style="appearance:none;width:17px;height:17px;border:2px solid #6366f1;border-radius:4px;cursor:pointer;background:transparent">
+        <span id="vtBtnLabel">Include VirusTotal</span>
+        <span style="font-size:0.65rem;opacity:0.5;font-weight:400">(slow)</span>
       </label>
-      <label class="svc-toggle active" id="lbl-talos">
-        <input type="checkbox" id="svcTalos" checked onchange="updateSvcToggle('talos')"> GreyNoise
-      </label>
+      <div class="controls-right">
+        <button class="btn btn-ghost btn-sm" onclick="exportCSV()" id="btnCSV" disabled>↓ CSV</button>
+        <button class="btn btn-ghost btn-sm" onclick="exportJSON()" id="btnJSON" disabled>↓ JSON</button>
+      </div>
     </div>
-
-    <div class="controls-divider"></div>
-
-    <!-- VT toggle — label wraps checkbox so clicking anywhere toggles it -->
-    <label for="svcVT" id="btnVT" style="
-      display:inline-flex;align-items:center;gap:8px;
-      padding:7px 16px;border-radius:8px;cursor:pointer;
-      font-size:0.78rem;font-weight:700;letter-spacing:0.02em;
-      border:1.5px solid rgba(99,102,241,0.3);
-      background:rgba(99,102,241,0.06);color:#94a3b8;
-      transition:all 0.2s;user-select:none;flex-shrink:0">
-      <input type="checkbox" id="svcVT" onchange="updateSvcToggle('vt')"
-        style="appearance:none;-webkit-appearance:none;width:17px;height:17px;
-          border:2px solid #6366f1;border-radius:4px;cursor:pointer;
-          background:transparent;flex-shrink:0;transition:all 0.2s;
-          display:inline-flex;align-items:center;justify-content:center;
-          position:relative">
-      <span id="vtBtnLabel">Include VirusTotal</span>
-      <span style="font-size:0.65rem;opacity:0.5;font-weight:400">(slow)</span>
-    </label>
-
-    <div class="controls-right">
-      <button class="btn btn-ghost btn-sm" onclick="exportCSV()" id="btnCSV" disabled>↓ CSV</button>
-      <button class="btn btn-ghost btn-sm" onclick="exportJSON()" id="btnJSON" disabled>↓ JSON</button>
+    <div class="progress-section" id="progressSection">
+      <div class="progress-meta"><span id="progressText">0 / 0</span><span id="etaText"></span></div>
+      <div class="progress-track"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
     </div>
   </div>
-
-  <div class="progress-section" id="progressSection">
-    <div class="progress-meta">
-      <span id="progressText">0 / 0</span>
-      <span id="etaText"></span>
-    </div>
-    <div class="progress-track">
-      <div class="progress-fill" id="progressFill" style="width:0%"></div>
-    </div>
-    <div class="progress-detail">
-      <span id="rateEl"></span>
-      <span id="keyStatusInline"></span>
-      <span id="vtProgressTxt" style="color:#a78bfa"></span>
-    </div>
+  <div class="stats-row" id="statsRow">
+    <div class="stat-card stat-clean"><div class="stat-num" id="sClean">0</div><div class="stat-label">Clean</div></div>
+    <div class="stat-card stat-suspicious"><div class="stat-num" id="sSus">0</div><div class="stat-label">Suspicious</div></div>
+    <div class="stat-card stat-malicious"><div class="stat-num" id="sMal">0</div><div class="stat-label">Malicious</div></div>
+    <div class="stat-card stat-error"><div class="stat-num" id="sErr">0</div><div class="stat-label">Errors</div></div>
+    <div class="stat-card stat-total"><div class="stat-num" id="sTotal">0</div><div class="stat-label">Total</div></div>
   </div>
-</div>
-
-<!-- ── Stats ── -->
-<div class="stats-row" id="statsRow">
-  <div class="stat-card stat-clean"><div class="stat-num" id="sClean">0</div><div class="stat-label">Clean</div></div>
-  <div class="stat-card stat-suspicious"><div class="stat-num" id="sSus">0</div><div class="stat-label">Suspicious</div></div>
-  <div class="stat-card stat-malicious"><div class="stat-num" id="sMal">0</div><div class="stat-label">Malicious</div></div>
-  <div class="stat-card stat-error"><div class="stat-num" id="sErr">0</div><div class="stat-label">Errors</div></div>
-  <div class="stat-card stat-total"><div class="stat-num" id="sTotal">0</div><div class="stat-label">Total</div></div>
-</div>
-
-<!-- ── Results ── -->
-<div class="card results-card" id="resultsCard">
-  <div class="results-toolbar">
-    <div class="filter-tabs">
-      <div class="filter-tab active" onclick="setFilter('all',this)">All</div>
-      <div class="filter-tab mal" onclick="setFilter('malicious',this)">✕ Malicious</div>
-      <div class="filter-tab sus" onclick="setFilter('suspicious',this)">⚠ Suspicious</div>
-      <div class="filter-tab clean" onclick="setFilter('clean',this)">✓ Clean</div>
-      <div class="filter-tab err" onclick="setFilter('error',this)">! Errors</div>
+  <div class="card results-card" id="resultsCard">
+    <div class="results-toolbar">
+      <div class="filter-tabs">
+        <div class="filter-tab active" onclick="setFilter('all',this)">All</div>
+        <div class="filter-tab mal" onclick="setFilter('malicious',this)">✕ Malicious</div>
+        <div class="filter-tab sus" onclick="setFilter('suspicious',this)">⚠ Suspicious</div>
+        <div class="filter-tab clean" onclick="setFilter('clean',this)">✓ Clean</div>
+        <div class="filter-tab err" onclick="setFilter('error',this)">! Errors</div>
+      </div>
+      <div class="search-box"><input type="text" class="search-input" id="searchInput" placeholder="Filter IPs..." oninput="updateSearch()"></div>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+        <span style="font-size:0.68rem;color:var(--text-muted);font-weight:600;white-space:nowrap">Abuse ≥</span>
+        <input type="number" id="minAbuseInput" min="0" max="100" value="0" style="width:52px;background:rgba(0,0,0,0.25);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:5px 7px;font-size:0.75rem;outline:none;text-align:center" oninput="updateMinAbuse()">
+        <span style="font-size:0.68rem;color:var(--text-muted)">%</span>
+      </div>
+      <div class="results-right"><button class="btn btn-ghost btn-sm" onclick="copyVisible()">⎘ Copy IPs</button></div>
     </div>
-    <div class="search-box">
-      <input type="text" class="search-input" id="searchInput" placeholder="Filter IPs..." oninput="updateSearch()">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th onclick="sortBy('idx')" id="th-idx"># Target ⇅</th>
+            <th onclick="sortBy('domain')" id="th-domain">Domain / rDNS ⇅</th>
+            <th onclick="sortBy('vtMal')" id="th-vtMal">VT ⇅</th>
+            <th onclick="sortBy('abuseScore')" id="th-abuseScore">Abuse % ⇅</th>
+            <th onclick="sortBy('talos')" id="th-talos">GN / Talos ⇅</th>
+            <th onclick="sortBy('country')" id="th-country">Country ⇅</th>
+            <th onclick="sortBy('status')" id="th-status">Status ⇅</th>
+            <th>Links</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody"></tbody>
+      </table>
     </div>
-
-    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-      <span style="font-size:0.68rem;color:var(--text-muted);font-weight:600;white-space:nowrap">Abuse ≥</span>
-      <input type="number" id="minAbuseInput" min="0" max="100" value="0"
-        style="width:52px;background:rgba(0,0,0,0.25);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:5px 7px;font-size:0.75rem;outline:none;text-align:center"
-        oninput="updateMinAbuse()"
-        onfocus="this.style.borderColor='var(--blue)'" onblur="this.style.borderColor='var(--border)'"
-        placeholder="0">
-      <span style="font-size:0.68rem;color:var(--text-muted)">%</span>
-    </div>
-
-    <div class="results-right">
-      <button class="btn btn-ghost btn-sm" onclick="copyVisible()">⎘ Copy IPs</button>
-    </div>
-  </div>
-
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th onclick="sortBy('idx')" id="th-idx"># Target ⇅</th>
-          <th onclick="sortBy('domain')" id="th-domain">Domain / rDNS ⇅</th>
-          <th onclick="sortBy('vtMal')" id="th-vtMal">VT Score ⇅</th>
-          <th onclick="sortBy('abuseScore')" id="th-abuseScore">Abuse % ⇅</th>
-          <th onclick="sortBy('talos')" id="th-talos">GN / Talos ⇅</th>
-          <th onclick="sortBy('country')" id="th-country">Country ⇅</th>
-          <th onclick="sortBy('status')" id="th-status">Status ⇅</th>
-          <th>Links</th>
-        </tr>
-      </thead>
-      <tbody id="resultsBody"></tbody>
-    </table>
-  </div>
-
-  <div class="pagination">
-    <span class="page-info" id="pageInfo"></span>
-    <div class="page-btns" id="pageBtns"></div>
+    <div class="pagination"><span class="page-info" id="pageInfo"></span><div class="page-btns" id="pageBtns"></div></div>
   </div>
 </div>
 
-</div><!-- /page -->
+<!-- HASH MODE -->
+<div id="modeHash" class="hidden">
+  <div class="card mb-4">
+    <div class="section">
+      <div class="section-title"><span>#️⃣</span> File Hashes <span id="hashCountBadge" class="badge badge-pending" style="display:none"></span></div>
+      <div class="ip-toolbar">
+        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('hashFile').click()">📄 Import TXT / CSV</button>
+        <input type="file" id="hashFile" accept=".csv,.txt" class="hidden" onchange="handleHashUpload(event)">
+        <button class="btn btn-ghost btn-sm" onclick="loadHashSamples()">📂 Load Samples</button>
+        <button class="btn btn-ghost btn-sm" onclick="dedupeHashes()">✓ Deduplicate</button>
+        <button class="btn btn-ghost btn-sm" onclick="clearHashes()" style="color:var(--red)">✕ Clear</button>
+        <span class="ip-hint">MD5 (32) · SHA1 (40) · SHA256 (64)</span>
+      </div>
+      <textarea id="hashInput" class="ip-textarea" rows="6" placeholder="Paste hashes — one per line or comma-separated:" oninput="updateHashCount()"></textarea>
+    </div>
+  </div>
+  <div class="card mb-4">
+    <div class="controls-bar">
+      <button id="btnHashStart" class="btn btn-primary" onclick="startHashScan()">▶ Start Hash Scan</button>
+      <button id="btnHashStop" class="btn btn-danger" onclick="stopHashScan()" disabled>■ Stop</button>
+      <div class="controls-divider"></div>
+      <div class="controls-options">
+        <span class="ctrl-label">Workers</span>
+        <select id="hashConcurrency" class="ctrl-select" onchange="saveHashSettings()">
+          <option value="2">2</option><option value="4" selected>4</option><option value="8">8</option><option value="16">16</option>
+        </select>
+      </div>
+      <div class="controls-divider"></div>
+      <label class="svc-toggle active" id="lbl-mb"><input type="checkbox" id="svcMB" checked onchange="updateHashSvcToggle()"> MalwareBazaar</label>
+      <label class="svc-toggle active" id="lbl-tf"><input type="checkbox" id="svcTF" checked onchange="updateHashSvcToggle()"> ThreatFox</label>
+      <label class="svc-toggle active" id="lbl-otx"><input type="checkbox" id="svcOTX" checked onchange="updateHashSvcToggle()"> OTX</label>
+      <label class="svc-toggle active" id="lbl-circl"><input type="checkbox" id="svcCIRCL" checked onchange="updateHashSvcToggle()"> CIRCL NSRL</label>
+      <div class="controls-right">
+        <button class="btn btn-ghost btn-sm" onclick="exportHashCSV()" id="btnHashCSV" disabled>↓ CSV</button>
+        <button class="btn btn-ghost btn-sm" onclick="exportHashJSON()" id="btnHashJSON" disabled>↓ JSON</button>
+      </div>
+    </div>
+    <div class="progress-section" id="hashProgressSection">
+      <div class="progress-meta"><span id="hashProgressText">0 / 0</span><span id="hashEtaText"></span></div>
+      <div class="progress-track"><div class="progress-fill" id="hashProgressFill" style="width:0%"></div></div>
+    </div>
+  </div>
+  <div class="stats-row" id="hashStatsRow">
+    <div class="stat-card stat-clean"><div class="stat-num" id="hClean">0</div><div class="stat-label">Clean</div></div>
+    <div class="stat-card stat-suspicious"><div class="stat-num" id="hSus">0</div><div class="stat-label">Suspicious</div></div>
+    <div class="stat-card stat-malicious"><div class="stat-num" id="hMal">0</div><div class="stat-label">Malicious</div></div>
+    <div class="stat-card stat-error"><div class="stat-num" id="hErr">0</div><div class="stat-label">Error / Unknown</div></div>
+    <div class="stat-card stat-total"><div class="stat-num" id="hTotal">0</div><div class="stat-label">Total</div></div>
+  </div>
+  <div class="card results-card" id="hashResultsCard">
+    <div class="results-toolbar">
+      <div class="filter-tabs">
+        <div class="filter-tab active" onclick="setHashFilter('all',this)">All</div>
+        <div class="filter-tab mal" onclick="setHashFilter('malicious',this)">✕ Malicious</div>
+        <div class="filter-tab sus" onclick="setHashFilter('suspicious',this)">⚠ Suspicious</div>
+        <div class="filter-tab clean" onclick="setHashFilter('clean',this)">✓ Clean</div>
+        <div class="filter-tab err" onclick="setHashFilter('error',this)">! Errors / Unknown</div>
+      </div>
+      <div class="search-box"><input type="text" class="search-input" id="hashSearchInput" placeholder="Filter hashes..." oninput="updateHashSearch()"></div>
+      <div class="results-right"><button class="btn btn-ghost btn-sm" onclick="copyVisibleHashes()">⎘ Copy Hashes</button></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th onclick="sortHashes('idx')"># Hash ⇅</th>
+            <th onclick="sortHashes('ti')">TI Score ⇅</th>
+            <th>Sources</th>
+            <th onclick="sortHashes('threat')">Family / Threat ⇅</th>
+            <th onclick="sortHashes('type')">File Type ⇅</th>
+            <th onclick="sortHashes('size')">Size ⇅</th>
+            <th onclick="sortHashes('firstSeen')">First Seen ⇅</th>
+            <th onclick="sortHashes('tags')">Metadata ⇅</th>
+            <th onclick="sortHashes('status')">Status ⇅</th>
+            <th>Links</th>
+          </tr>
+        </thead>
+        <tbody id="hashResultsBody"></tbody>
+      </table>
+    </div>
+    <div class="pagination"><span class="page-info" id="hashPageInfo"></span><div class="page-btns" id="hashPageBtns"></div></div>
+  </div>
+</div>
+
+</div>
 
 <script>
 'use strict';
-
 const IS_LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
-// ── State ──
 const S = {
-  keys: { vt: ['','','',''], abuse: ['681f1e2515d0b8517958371442ec1880dc12e3d9d4586d380a807e85020323eccbc672181a6a5cdf','','',''] },
+  keys: { vt: ['','','',''], abuse: ['','','',''], mb: [''], otx: [''] },
   corsProxy: 'https://ip-reputation-scanner-avl5.onrender.com',
   results: [],
   scanning: false, paused: false, stopped: false,
@@ -1114,87 +488,88 @@ const S = {
   page: 0, pageSize: 100,
   startTime: null, processed: 0, total: 0,
   showKeys: false,
-  darkMode: true,
 };
 
-// ── Key Manager ──
+const HS = {
+  results: [], scanning: false, stopped: false,
+  concurrency: 4,
+  svc: { mb: true, tf: true, otx: true, circl: true },
+  sortKey: 'status', sortDir: 1,
+  filter: 'all', search: '',
+  page: 0, pageSize: 100,
+  startTime: null, processed: 0, total: 0,
+};
+
 class KeyManager {
-  constructor(keys) {
-    this.keys = (keys || []).filter(k => k && k.trim());
-    this.idx = 0;
-    this.limited = new Map();
-  }
-  getKey() {
-    const avail = this.keys.filter(k => !this.limited.has(k));
-    if (!avail.length) return null;
-    const k = avail[this.idx % avail.length];
-    this.idx = (this.idx + 1) % avail.length;
-    return k;
-  }
-  markLimited(key, ms = 60000) {
-    if (this.limited.has(key)) clearTimeout(this.limited.get(key));
-    const id = setTimeout(() => {
-      this.limited.delete(key);
-      notify('info', `Key …${key.slice(-4)} available again`);
-      refreshKeyStatus();
-    }, ms);
-    this.limited.set(key, id);
-    refreshKeyStatus();
-  }
+  constructor(keys) { this.keys = (keys || []).filter(k => k && k.trim()); this.idx = 0; this.limited = new Map(); }
+  getKey() { const avail = this.keys.filter(k => !this.limited.has(k)); if (!avail.length) return null; const k = avail[this.idx % avail.length]; this.idx = (this.idx + 1) % avail.length; return k; }
+  markLimited(key, ms = 60000) { if (this.limited.has(key)) clearTimeout(this.limited.get(key)); const id = setTimeout(() => { this.limited.delete(key); refreshKeyStatus(); }, ms); this.limited.set(key, id); refreshKeyStatus(); }
   has() { return this.keys.some(k => !this.limited.has(k)); }
   count() { return this.keys.length; }
   limitedCount() { return this.limited.size; }
 }
-
 let vtKM, abuseKM;
 
-// ── Semaphore ──
 class Sem {
   constructor(n) { this.n = n; this.active = 0; this.q = []; }
-  async acquire() {
-    if (this.active < this.n) { this.active++; return; }
-    await new Promise(r => this.q.push(r));
-    this.active++;
-  }
+  async acquire() { if (this.active < this.n) { this.active++; return; } await new Promise(r => this.q.push(r)); this.active++; }
   release() { this.active--; if (this.q.length) this.q.shift()(); }
 }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// ── Target Parsing (IPs + domains) ──
+function switchMode(m) {
+  document.getElementById('modeIP').classList.toggle('hidden', m !== 'ip');
+  document.getElementById('modeHash').classList.toggle('hidden', m !== 'hash');
+  document.querySelectorAll('.mode-tab').forEach(t => t.classList.toggle('active', t.dataset.mode === m));
+}
+
 function isIP(s) {
   if (/^(\d{1,3}\.){3}\d{1,3}$/.test(s)) return s.split('.').every(n => +n >= 0 && +n <= 255);
   if (/^[0-9a-fA-F:]{2,39}$/.test(s) && s.includes(':')) return true;
   return false;
 }
-
-function isDomain(s) {
-  return /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/.test(s) && !isIP(s);
-}
-
+function isDomain(s) { return /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/.test(s) && !isIP(s); }
 function isTarget(s) { return isIP(s) || isDomain(s); }
-
 function parseIPs(raw) {
   const s = raw.replace(/[,;'"<>[\]{}()]/g, ' ').replace(/\s+/g, '\n');
   const out = [];
-  for (const line of s.split('\n')) {
-    const t = line.trim().toLowerCase();
-    if (t && isTarget(t)) out.push(t);
-  }
+  for (const line of s.split('\n')) { const t = line.trim().toLowerCase(); if (t && isTarget(t)) out.push(t); }
   return out;
 }
 
-// ── API Calls ──
+function hashType(h) {
+  h = h.trim().toLowerCase();
+  if (/^[a-f0-9]{32}$/.test(h)) return 'MD5';
+  if (/^[a-f0-9]{40}$/.test(h)) return 'SHA1';
+  if (/^[a-f0-9]{64}$/.test(h)) return 'SHA256';
+  return null;
+}
+function parseHashes(raw) {
+  const s = raw.replace(/[,;'"<>[\]{}()\s]+/g, '\n');
+  const out = [];
+  for (const line of s.split('\n')) { const t = line.trim().toLowerCase(); if (t && hashType(t)) out.push(t); }
+  return out;
+}
+
+function toUnixSeconds(t) {
+  if (t === null || t === undefined || t === '') return null;
+  if (typeof t === 'number') return t > 1e12 ? Math.floor(t / 1000) : t;
+  const s = String(t).replace(' ', 'T');
+  const d = new Date(s.endsWith('Z') ? s : s + 'Z');
+  return isNaN(d) ? null : Math.floor(d.getTime() / 1000);
+}
+
 function proxyBase() {
   if (IS_LOCAL) return '';
   return (S.corsProxy || '').trim().replace(/\/$/, '');
 }
 
+// ── VT IP/domain ──
 async function vtFetch(target, key) {
   const type = isIP(target) ? 'ip_addresses' : 'domains';
   const base = proxyBase();
-  let r;
-  const proxyUrl = base ? `${base}/api/vt?target=${encodeURIComponent(target)}` : IS_LOCAL ? `/api/vt?target=${encodeURIComponent(target)}` : null;
-  if (!proxyUrl) throw { T: 'ERR', msg: 'Set Proxy URL in API Keys panel' };
-  r = await fetch(proxyUrl, { headers: { 'x-vt-key': key } });
+  const url = `${base}/api/vt?target=${encodeURIComponent(target)}`;
+  const r = await fetch(url, { headers: { 'x-vt-key': key } });
   if (r.status === 429) { const w = parseInt(r.headers.get('X-RateLimit-Backoff') || '60') * 1000; throw { T: 'RL', key, wait: w }; }
   if (r.status === 404) return { missing: true };
   if (!r.ok) throw { T: 'ERR', msg: `VT HTTP ${r.status}` };
@@ -1202,136 +577,176 @@ async function vtFetch(target, key) {
   const a = d.data?.attributes || {};
   const st = a.last_analysis_stats || {};
   const tot = Object.values(st).reduce((s, v) => s + v, 0);
-  return { mal: st.malicious || 0, sus: st.suspicious || 0, tot, rep: a.reputation ?? null, country: a.country || a.registrar_country || null, asOwner: a.as_owner || a.registrar || null, cats: a.categories ? Object.values(a.categories).slice(0,2).join(', ') : '' };
+  return { mal: st.malicious || 0, sus: st.suspicious || 0, tot, rep: a.reputation ?? null, country: a.country || null, asOwner: a.as_owner || null, cats: a.categories ? Object.values(a.categories).slice(0,2).join(', ') : '' };
 }
 
 async function abuseFetch(ip, key) {
-  let r;
   const base = proxyBase();
-  if (IS_LOCAL || base) {
-    const url = `${base}/api/abuseipdb?ip=${encodeURIComponent(ip)}`;
-    r = await fetch(url, { headers: { 'x-abuse-key': key } });
-  } else {
-    throw { T: 'ERR', msg: 'Set Proxy URL in API Keys panel' };
-  }
+  const r = await fetch(`${base}/api/abuseipdb?ip=${encodeURIComponent(ip)}`, { headers: { 'x-abuse-key': key } });
   if (r.status === 429) throw { T: 'RL', key, wait: 86400000 };
-  if (r.status === 422) throw { T: 'SKIP' }; // invalid/private IP — AbuseIPDB can't check it
-  if (!r.ok) {
-    let msg = `HTTP ${r.status}`;
-    try {
-      const body = await r.json();
-      msg = body.errors?.[0]?.detail || body.error || msg;
-    } catch {}
-    if (r.status === 401) msg = 'Invalid API key';
-    if (r.status === 404 && IS_LOCAL) msg = 'Open localhost:3000';
-    throw { T: 'ERR', msg };
-  }
-  let json;
-  try { json = await r.json(); } catch { throw { T: 'ERR', msg: 'Bad response' }; }
+  if (r.status === 422) throw { T: 'SKIP' };
+  if (!r.ok) { let msg = `HTTP ${r.status}`; try { const b = await r.json(); msg = b.errors?.[0]?.detail || b.error || msg; } catch {} throw { T: 'ERR', msg }; }
+  const json = await r.json();
   const d = json.data || {};
   return { score: d.abuseConfidenceScore ?? null, reports: d.totalReports ?? 0, country: d.countryCode || null, isp: d.isp || null, usage: d.usageType || null, domain: d.domain || null };
 }
 
+async function mbFetch(hash) {
+  const base = proxyBase();
+  const headers = {};
+  const key = (S.keys.mb?.[0] || '').trim();
+  if (key) headers['x-mb-key'] = key;
+  const r = await fetch(`${base}/api/mb?hash=${encodeURIComponent(hash)}`, { headers });
+  if (!r.ok) {
+    let msg = `MB HTTP ${r.status}`;
+    try { const b = await r.json(); msg = b.error || msg; } catch {}
+    throw { T: 'ERR', msg };
+  }
+  const d = await r.json();
+  if (d.missing || !d.data || !d.data.length) return { missing: true };
+  const x = d.data[0];
+  return {
+    family: x.signature || null,
+    fileName: x.file_name || null,
+    fileType: x.file_type_mime || x.file_type || null,
+    fileSize: x.file_size ? parseInt(x.file_size, 10) : null,
+    firstSeen: toUnixSeconds(x.first_seen),
+    tags: Array.isArray(x.tags) ? x.tags : (typeof x.tags === 'string' ? x.tags.split(',').map(t => t.trim()) : []),
+    delivery: x.delivery_method || null,
+    reporter: x.reporter || null,
+  };
+}
+
+async function tfFetch(hash) {
+  const base = proxyBase();
+  const headers = {};
+  const key = (S.keys.mb?.[0] || '').trim();
+  if (key) headers['x-mb-key'] = key;
+  const r = await fetch(`${base}/api/tf?hash=${encodeURIComponent(hash)}`, { headers });
+  if (!r.ok) {
+    let msg = `TF HTTP ${r.status}`;
+    try { const b = await r.json(); msg = b.error || msg; } catch {}
+    throw { T: 'ERR', msg };
+  }
+  const d = await r.json();
+  if (d.missing || !Array.isArray(d.data) || !d.data.length) return { ioc_count: 0, missing: true };
+  const families = [...new Set(d.data.map(x => x.malware_printable || x.malware).filter(Boolean))];
+  const tagSet = new Set();
+  d.data.forEach(x => {
+    if (typeof x.tags === 'string') x.tags.split(',').forEach(t => t.trim() && tagSet.add(t.trim()));
+    else if (Array.isArray(x.tags)) x.tags.forEach(t => t && tagSet.add(t));
+  });
+  return {
+    ioc_count: d.data.length,
+    family: families[0] || null,
+    families,
+    threatTypes: [...new Set(d.data.map(x => x.threat_type).filter(Boolean))],
+    confidence: d.data[0].confidence_level ?? null,
+    reporter: d.data[0].reporter || null,
+    firstSeen: toUnixSeconds(d.data[0].first_seen_utc),
+    tags: [...tagSet].slice(0, 8),
+  };
+}
+
+async function otxFetch(hash) {
+  const base = proxyBase();
+  const headers = {};
+  const key = (S.keys.otx?.[0] || '').trim();
+  if (key) headers['x-otx-key'] = key;
+  const r = await fetch(`${base}/api/otx?hash=${encodeURIComponent(hash)}`, { headers });
+  if (!r.ok) {
+    let msg = `OTX HTTP ${r.status}`;
+    try { const b = await r.json(); msg = b.error || msg; } catch {}
+    throw { T: 'ERR', msg };
+  }
+  const d = await r.json();
+  if (d.missing) return { pulse_count: 0, missing: true };
+  const pi = d.pulse_info || {};
+  const pulses = pi.pulses || [];
+  const adversaries = [...new Set(pulses.map(p => p.adversary).filter(Boolean))];
+  const malwares = [...new Set(pulses.flatMap(p => (p.malware_families || []).map(m => m.display_name)).filter(Boolean))];
+  const tags = [...new Set(pulses.flatMap(p => p.tags || []))];
+  return {
+    pulse_count: pi.count || 0,
+    adversaries,
+    malwareFamilies: malwares,
+    tags: tags.slice(0, 10),
+    validation: (d.validation || []).map(v => v.name).slice(0, 5),
+    firstSeen: toUnixSeconds(pulses.length ? pulses[0].created : null),
+  };
+}
+
+async function circlFetch(hash) {
+  const base = proxyBase();
+  const r = await fetch(`${base}/api/circl?hash=${encodeURIComponent(hash)}`);
+  if (!r.ok) {
+    let msg = `CIRCL HTTP ${r.status}`;
+    try { const b = await r.json(); msg = b.error || msg; } catch {}
+    throw { T: 'ERR', msg };
+  }
+  const d = await r.json();
+  if (d.known_good === false) return { known_good: false, missing: true };
+  return {
+    known_good: true,
+    product: d.ProductCode || null,
+    fileName: d.FileName || null,
+    opSystem: d.OpSystemCode || null,
+    source: d.source || 'NSRL',
+  };
+}
+
 function talosRepColor(rep) {
   const low = rep.toLowerCase();
-  return (low.includes('poor') || low.includes('untrust') || low.includes('malici') || low.includes('bad'))
-    ? 'red'
-    : (low.includes('unfavor') || low.includes('neutral') || low.includes('unknown') || low.includes('moderate'))
-      ? 'yellow' : 'green';
+  return (low.includes('poor') || low.includes('untrust') || low.includes('malici') || low.includes('bad')) ? 'red'
+    : (low.includes('unfavor') || low.includes('neutral') || low.includes('unknown') || low.includes('moderate')) ? 'yellow' : 'green';
 }
-
-function talosLabelFromMnemonic(m) {
-  if (!m) return null;
-  const map = { favorable:'Favorable', neutral:'Neutral', unfavorable:'Unfavorable', untrusted:'Untrusted' };
-  return map[m.toLowerCase()] || (m[0].toUpperCase() + m.slice(1));
-}
-
 async function talosFetch(target) {
   const talosLink = `https://talosintelligence.com/reputation_center/lookup?search=${target}`;
-  const gnLink    = `https://viz.greynoise.io/ip/${target}`;
-
-  if (isIP(target)) {
-    const base = proxyBase();
-    if (IS_LOCAL || base) {
-      try {
-        const r = await fetch(`${base}/api/talos?ip=${encodeURIComponent(target)}`);
-        if (r.ok) {
-          const d = await r.json();
-          if (d.threat_level) {
-            const rep = d.threat_level;
-            return { rep, color: talosRepColor(rep), talosLink, gnLink, src: 'talos' };
-          }
-        }
-      } catch {}
-
-      try {
-        const r = await fetch(`${base}/api/greynoise?ip=${encodeURIComponent(target)}`);
-        if (r.ok) {
-          const d = await r.json();
-          if (d.message === 'Success' || d.classification) {
-            let rep, color;
-            if (d.riot)                                { rep = 'Trusted';   color = 'green';  }
-            else if (d.classification === 'benign')    { rep = 'Benign';    color = 'green';  }
-            else if (d.classification === 'malicious') { rep = 'Malicious'; color = 'red';    }
-            else if (d.noise)                          { rep = 'Scanner';   color = 'yellow'; }
-            else                                       { rep = 'Unknown';   color = 'muted';  }
-            return { rep, color, noise: d.noise, riot: d.riot, name: d.name || null, gnLink, talosLink, src: 'gn' };
-          }
-        }
-      } catch {}
-    }
-    return { rep: null, talosLink, gnLink, src: null };
-  }
-
-  // ── Domains: Talos only ──
-  if (IS_LOCAL) {
+  const gnLink = `https://viz.greynoise.io/ip/${target}`;
+  if (!isIP(target)) return { rep: null, talosLink, gnLink, src: null };
+  const base = proxyBase();
+  if (IS_LOCAL || base) {
     try {
-      const r = await fetch(`/api/talos?domain=${encodeURIComponent(target)}`);
+      const r = await fetch(`${base}/api/talos?ip=${encodeURIComponent(target)}`);
+      if (r.ok) { const d = await r.json(); if (d.threat_level) { const rep = d.threat_level; return { rep, color: talosRepColor(rep), talosLink, gnLink, src: 'talos' }; } }
+    } catch {}
+    try {
+      const r = await fetch(`${base}/api/greynoise?ip=${encodeURIComponent(target)}`);
       if (r.ok) {
         const d = await r.json();
-        if (d.threat_level) return { rep: d.threat_level, color: null, talosLink, gnLink, src: 'talos' };
+        if (d.message === 'Success' || d.classification) {
+          let rep, color;
+          if (d.riot) { rep = 'Trusted'; color = 'green'; }
+          else if (d.classification === 'benign') { rep = 'Benign'; color = 'green'; }
+          else if (d.classification === 'malicious') { rep = 'Malicious'; color = 'red'; }
+          else if (d.noise) { rep = 'Scanner'; color = 'yellow'; }
+          else { rep = 'Unknown'; color = 'muted'; }
+          return { rep, color, noise: d.noise, riot: d.riot, gnLink, talosLink, src: 'gn' };
+        }
       }
     } catch {}
   }
   return { rep: null, talosLink, gnLink, src: null };
 }
 
-// ── Scan Engine ──
-const vtTimers = {};
-const vtLocks = {};
-async function throttleVT(key) {
+const vtTimers = {}, vtLocks = {};
+async function throttleVT(key, delay) {
   const myTurn = (vtLocks[key] || Promise.resolve()).then(async () => {
-    const wait = S.vtDelay - (Date.now() - (vtTimers[key] || 0));
+    const wait = (delay || S.vtDelay) - (Date.now() - (vtTimers[key] || 0));
     if (wait > 0) await sleep(wait);
     vtTimers[key] = Date.now();
   });
   vtLocks[key] = myTurn.catch(() => {});
   await myTurn;
 }
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-let sem;
 
-// Fast scan: DNS + AbuseIPDB + GreyNoise — no VT, runs at high concurrency
+// ═══ IP SCAN ═══
+let sem;
 async function scanFast(ip, idx) {
   const res = S.results[idx];
   res.status = 'scanning';
   renderRow(idx);
   const tasks = [];
-
-  if (isDomain(ip) && IS_LOCAL) tasks.push((async () => {
-    try {
-      const r = await fetch(`/api/resolve?domain=${encodeURIComponent(ip)}`);
-      if (r.ok) { const d = await r.json(); if (d.ip) res.resolvedIP = d.ip; }
-    } catch {}
-  })());
-
-  if (isIP(ip) && IS_LOCAL) tasks.push((async () => {
-    try {
-      const r = await fetch(`/api/rdns?ip=${encodeURIComponent(ip)}`);
-      if (r.ok) { const d = await r.json(); if (d.hostname) res.rdns = d.hostname; }
-    } catch {}
-  })());
-
   if (S.svc.abuse) tasks.push((async () => {
     if (isDomain(ip)) { res.abuse = { skip: true }; return; }
     if (!abuseKM.has()) { res.abuse = { err: 'No API key' }; return; }
@@ -1342,166 +757,91 @@ async function scanFast(ip, idx) {
       if (!key) { res.abuse = { err: 'Keys rate-limited' }; return; }
       try { res.abuse = await abuseFetch(ip, key); return; }
       catch (e) {
-        if (e.T === 'RL') { abuseKM.markLimited(key, e.wait || 86400000); notify('warn', `AbuseIPDB key …${key.slice(-4)} rate-limited`); tries++; }
+        if (e.T === 'RL') { abuseKM.markLimited(key, e.wait || 86400000); tries++; }
         else if (e.T === 'SKIP') { res.abuse = { skip: true }; return; }
-        else if (e.T === 'CORS') { res.abuse = { err: 'CORS — use local proxy' }; return; }
         else { res.abuse = { err: e.msg || 'Request failed' }; return; }
       }
     }
     res.abuse = { err: 'All keys exhausted' };
   })());
-
-  if (S.svc.talos) tasks.push((async () => {
-    try { if (!S.stopped) res.talos = await talosFetch(ip); }
-    catch { res.talos = { rep: null, talosLink: `https://talosintelligence.com/reputation_center/lookup?search=${ip}` }; }
-  })());
-
+  if (S.svc.talos) tasks.push((async () => { try { if (!S.stopped) res.talos = await talosFetch(ip); } catch { res.talos = { rep: null }; } })());
   await Promise.all(tasks);
   res.status = calcStatus(res);
   res.done = true;
   renderRow(idx);
 }
 
-// VT queue: runs one worker per configured key, fills in VT data after fast scan marks res.done
 async function runVTQueue(ips) {
-  if (!vtKM.has()) {
-    ips.forEach((_, idx) => { if (S.results[idx]) S.results[idx].vt = { err: 'No VT key' }; });
-    return;
-  }
+  if (!vtKM.has()) { ips.forEach((_, idx) => { if (S.results[idx]) S.results[idx].vt = { err: 'No VT key' }; }); return; }
   const queue = ips.map((ip, idx) => ({ ip, idx }));
-  const numWorkers = Math.min(Math.max(vtKM.count(), 1), 4);
-  let vtDone = 0;
-
-  await Promise.all(Array.from({ length: numWorkers }, async () => {
+  const nW = Math.min(Math.max(vtKM.count(), 1), 4);
+  await Promise.all(Array.from({ length: nW }, async () => {
     while (queue.length > 0 && !S.stopped) {
       while (S.paused && !S.stopped) await sleep(300);
-      const job = queue.shift();
-      if (!job) break;
+      const job = queue.shift(); if (!job) break;
       const { ip, idx } = job;
       const res = S.results[idx];
-      // Wait until fast scan has finished for this IP so calcStatus has full data
       while (!res.done && !S.stopped) await sleep(80);
       if (S.stopped) break;
-
       let done = false;
       while (!done && !S.stopped) {
         while (!S.stopped && !vtKM.has()) await sleep(1000);
         if (S.stopped) return;
-        const key = vtKM.getKey();
-        if (!key) continue;
-        try {
-          await throttleVT(key);
-          if (S.stopped) return;
-          res.vt = await vtFetch(ip, key);
-          done = true;
-        } catch (e) {
-          if (e.T === 'RL') { vtKM.markLimited(key, e.wait || 60000); notify('warn', `VT key …${key.slice(-4)} rate-limited, waiting…`); }
-          else { res.vt = { err: e.msg || 'VT error' }; done = true; }
-        }
+        const key = vtKM.getKey(); if (!key) continue;
+        try { await throttleVT(key, S.vtDelay); if (S.stopped) return; res.vt = await vtFetch(ip, key); done = true; }
+        catch (e) { if (e.T === 'RL') { vtKM.markLimited(key, e.wait || 60000); } else { res.vt = { err: e.msg || 'VT error' }; done = true; } }
       }
-
-      res.status = calcStatus(res);
-      renderRow(idx);
-      refreshStats();
-      vtDone++;
-      // Update VT progress in the detail line
-      const el = document.getElementById('vtProgressTxt');
-      if (el) el.textContent = `VT: ${vtDone}/${ips.length}`;
+      res.status = calcStatus(res); renderRow(idx); refreshStats();
     }
   }));
 }
 
 function calcStatus(res) {
   const mal = res.vt?.mal || 0, sus = res.vt?.sus || 0, score = res.abuse?.score ?? 0;
-  const gnClass = res.talos?.rep?.toLowerCase();
+  const gn = res.talos?.rep?.toLowerCase();
   const vtErr = !!res.vt?.err, abuseErr = !!res.abuse?.err;
-  if (mal >= 3 || score >= 75 || gnClass === 'malicious') return 'malicious';
-  if (mal >= 1 || sus >= 3 || score >= 25 || gnClass === 'scanner') return 'suspicious';
+  if (mal >= 3 || score >= 75 || gn === 'malicious') return 'malicious';
+  if (mal >= 1 || sus >= 3 || score >= 25 || gn === 'scanner') return 'suspicious';
   if (vtErr && abuseErr && S.svc.vt && S.svc.abuse) return 'error';
   return 'clean';
 }
 
 async function startScan() {
-  // Always read checkbox state directly — never rely on stale S.svc values
-  S.svc.vt    = document.getElementById('svcVT').checked;
+  S.svc.vt = document.getElementById('svcVT').checked;
   S.svc.abuse = document.getElementById('svcAbuse').checked;
   S.svc.talos = document.getElementById('svcTalos').checked;
-
   const allParsed = parseIPs(document.getElementById('ipInput').value);
   if (!allParsed.length) { notify('error', 'No valid IPs found'); return; }
   const seen = new Set();
   const ips = allParsed.filter(ip => seen.has(ip) ? false : (seen.add(ip), true));
-  const dupes = allParsed.length - ips.length;
-
   vtKM = new KeyManager(S.keys.vt);
   abuseKM = new KeyManager(S.keys.abuse);
-  if (S.svc.vt && !vtKM.has()) notify('warn', 'No VirusTotal keys — VT column will be empty');
-  if (S.svc.abuse && !abuseKM.has()) notify('warn', 'No AbuseIPDB keys — Abuse column will show errors');
-
-  S.results = ips.map((ip, i) => ({ ip, idx: i, status: 'pending', done: false, vt: null, abuse: null, talos: null, resolvedIP: null, rdns: null }));
+  S.results = ips.map((ip, i) => ({ ip, idx: i, status: 'pending', done: false, vt: null, abuse: null, talos: null }));
   S.total = ips.length; S.processed = 0; S.startTime = Date.now();
   S.scanning = true; S.paused = false; S.stopped = false; S.page = 0;
   sem = new Sem(S.concurrency);
   Object.keys(vtLocks).forEach(k => delete vtLocks[k]);
   Object.keys(vtTimers).forEach(k => delete vtTimers[k]);
-
   setControls(true);
   show('progressSection'); show('statsRow'); show('resultsCard');
   document.getElementById('btnCSV').disabled = false;
   document.getElementById('btnJSON').disabled = false;
-
-  const vtEl = document.getElementById('vtProgressTxt');
-  if (vtEl) vtEl.textContent = S.svc.vt && vtKM.has() ? 'VT: queued' : '';
-
   renderAllRows(); refreshStats();
-  if (dupes > 0) notify('info', `Removed ${dupes.toLocaleString()} duplicates — scanning ${ips.length.toLocaleString()} unique`);
-  notify('info', `Fast scan: ${ips.length.toLocaleString()} IPs · ${S.concurrency} workers${S.svc.vt && vtKM.has() ? ' · VT running in background' : ''}`);
-
-  // Phase 1 — fast workers: AbuseIPDB + GreyNoise + DNS (no VT delay)
+  notify('info', `Fast scan: ${ips.length} IPs · ${S.concurrency} workers`);
   const fastDone = Promise.all(ips.map((ip, idx) => (async () => {
     await sem.acquire();
-    try {
-      while (S.paused && !S.stopped) await sleep(300);
-      if (!S.stopped) await scanFast(ip, idx);
-    } finally { S.processed++; refreshProgress(); sem.release(); }
+    try { while (S.paused && !S.stopped) await sleep(300); if (!S.stopped) await scanFast(ip, idx); }
+    finally { S.processed++; refreshProgress(); sem.release(); }
   })()));
-
-  // Phase 2 — VT background queue: one worker per key, fills in after fast scan
   const vtDone = S.svc.vt ? runVTQueue(ips) : Promise.resolve();
-
-  await fastDone;
-  if (!S.stopped) notify('info', `Fast scan complete — ${S.svc.vt && vtKM.has() ? 'VT still running in background' : 'all done'}`);
-
-  await vtDone;
-
-  S.scanning = false;
-  setControls(false);
-  if (!S.stopped) {
-    if (vtEl) vtEl.textContent = '';
-    notify('success', `Done! ${S.total.toLocaleString()} IPs scanned`);
-    refreshProgress(true);
-  }
+  await fastDone; await vtDone;
+  S.scanning = false; setControls(false);
+  if (!S.stopped) { notify('success', `Done! ${S.total} IPs`); refreshProgress(true); }
 }
+function togglePause() { S.paused = !S.paused; document.getElementById('btnPause').innerHTML = S.paused ? '▶ Resume' : '⏸ Pause'; }
+function stopScan() { S.stopped = true; S.scanning = false; S.paused = false; setControls(false); notify('warn', 'Stopped'); }
+function setControls(on) { document.getElementById('btnStart').disabled = on; document.getElementById('btnPause').disabled = !on; document.getElementById('btnStop').disabled = !on; if (!on) document.getElementById('btnPause').innerHTML = '⏸ Pause'; }
 
-function togglePause() {
-  S.paused = !S.paused;
-  document.getElementById('btnPause').innerHTML = S.paused ? '▶ Resume' : '⏸ Pause';
-  notify('info', S.paused ? 'Scan paused' : 'Scan resumed');
-}
-
-function stopScan() {
-  S.stopped = true; S.scanning = false; S.paused = false;
-  setControls(false); notify('warn', 'Scan stopped');
-}
-
-function setControls(on) {
-  document.getElementById('btnStart').disabled = on;
-  document.getElementById('btnPause').disabled = !on;
-  document.getElementById('btnStop').disabled = !on;
-  if (!on) document.getElementById('btnPause').innerHTML = '⏸ Pause';
-}
-
-// ── Rendering ──
 function renderAllRows() {
   const tbody = document.getElementById('resultsBody');
   const visible = getVisible();
@@ -1510,13 +850,11 @@ function renderAllRows() {
   for (const r of visible.slice(start, start + S.pageSize)) tbody.appendChild(makeRow(r));
   refreshPagination(visible.length);
 }
-
 function renderRow(idx) {
   const row = document.getElementById(`row-${idx}`);
   if (!row) { renderAllRows(); return; }
   row.replaceWith(makeRow(S.results[idx]));
 }
-
 const STATUS_ORDER = { malicious: 0, suspicious: 1, error: 2, scanning: 3, pending: 4, clean: 5 };
 
 function getVisible() {
@@ -1531,7 +869,7 @@ function getVisible() {
       case 'vtMal': va = a.vt?.mal ?? -1; vb = b.vt?.mal ?? -1; break;
       case 'abuseScore': va = a.abuse?.score ?? -1; vb = b.abuse?.score ?? -1; break;
       case 'talos': va = a.talos?.rep || ''; vb = b.talos?.rep || ''; break;
-      case 'domain': va = (isDomain(a.ip) ? a.ip : a.rdns) || ''; vb = (isDomain(b.ip) ? b.ip : b.rdns) || ''; break;
+      case 'domain': va = a.ip || ''; vb = b.ip || ''; break;
       case 'country': va = a.vt?.country || a.abuse?.country || ''; vb = b.vt?.country || b.abuse?.country || ''; break;
       case 'status': va = STATUS_ORDER[a.status] ?? 9; vb = STATUS_ORDER[b.status] ?? 9; break;
       default: va = 0; vb = 0;
@@ -1545,167 +883,86 @@ function makeRow(r) {
   const tr = document.createElement('tr');
   tr.id = `row-${r.idx}`;
   const vt = r.vt || {}, ab = r.abuse || {}, tl = r.talos || {};
-
-  // VT Score
   let vtCell;
   if (r.status === 'scanning' && S.svc.vt && vt.mal === undefined && !vt.err) vtCell = `<span class="spinner"></span>`;
   else if (vt.err) vtCell = errCell(vt.err);
   else if (!S.svc.vt) vtCell = dash();
   else if (vt.missing) vtCell = `<span style="color:var(--text-dim);font-size:0.7rem">Not found</span>`;
-  else if (vt.mal !== undefined) {
-    const pct = vt.tot ? Math.round(vt.mal / vt.tot * 100) : 0;
-    const c = vt.mal >= 3 ? '#f87171' : vt.mal >= 1 ? '#fbbf24' : '#34d399';
-    vtCell = `<div class="score-wrap"><span style="color:${c};font-weight:700">${vt.mal}/${vt.tot}</span><div class="score-bar"><div class="score-fill" style="width:${pct}%;background:${c}"></div></div></div>`;
-  } else vtCell = dash();
-
-  // Abuse Score
+  else if (vt.mal !== undefined) { const pct = vt.tot ? Math.round(vt.mal / vt.tot * 100) : 0; const c = vt.mal >= 3 ? '#f87171' : vt.mal >= 1 ? '#fbbf24' : '#34d399'; vtCell = `<div class="score-wrap"><span style="color:${c};font-weight:700">${vt.mal}/${vt.tot}</span><div class="score-bar"><div class="score-fill" style="width:${pct}%;background:${c}"></div></div></div>`; }
+  else vtCell = dash();
   let abuseCell;
   if (ab.skip || !S.svc.abuse) abuseCell = dash();
   else if (ab.err) abuseCell = errCell(ab.err);
   else if (r.status === 'scanning' && r.abuse === null) abuseCell = `<span class="spinner"></span>`;
-  else if (ab.score !== undefined && ab.score !== null) {
-    const c = ab.score >= 75 ? '#f87171' : ab.score >= 25 ? '#fbbf24' : '#34d399';
-    abuseCell = `<div class="score-wrap"><span style="color:${c};font-weight:700">${ab.score}%</span><div class="score-bar"><div class="score-fill" style="width:${ab.score}%;background:${c}"></div></div></div>`;
-  } else abuseCell = dash();
-
-  // Talos / GreyNoise cell
+  else if (ab.score !== undefined && ab.score !== null) { const c = ab.score >= 75 ? '#f87171' : ab.score >= 25 ? '#fbbf24' : '#34d399'; abuseCell = `<div class="score-wrap"><span style="color:${c};font-weight:700">${ab.score}%</span><div class="score-bar"><div class="score-fill" style="width:${ab.score}%;background:${c}"></div></div></div>`; }
+  else abuseCell = dash();
   const talosLookup = tl.talosLink || `https://talosintelligence.com/reputation_center/lookup?search=${r.ip}`;
-  const gnLookup   = tl.gnLink || `https://viz.greynoise.io/ip/${r.ip}`;
+  const gnLookup = tl.gnLink || `https://viz.greynoise.io/ip/${r.ip}`;
   let talosCell;
-  if (r.status === 'scanning' && S.svc.talos && r.talos === null) {
-    talosCell = `<span class="spinner"></span>`;
-  } else if (!S.svc.talos) {
-    talosCell = dash();
-  } else if (tl.rep) {
+  if (r.status === 'scanning' && S.svc.talos && r.talos === null) talosCell = `<span class="spinner"></span>`;
+  else if (!S.svc.talos) talosCell = dash();
+  else if (tl.rep) {
     const colorMap = { green: '#34d399', red: '#f87171', yellow: '#fbbf24', muted: 'var(--text-muted)' };
     let c = colorMap[tl.color] || 'var(--text-muted)';
-    if (!tl.color) {
-      const low = tl.rep.toLowerCase();
-      c = (low.includes('poor') || low.includes('untrust') || low.includes('malici') || low.includes('bad') || low.includes('high'))
-        ? '#f87171'
-        : (low.includes('unfavor') || low.includes('neutral') || low.includes('unknown') || low.includes('moderate') || low.includes('scanner'))
-          ? '#fbbf24' : '#34d399';
-    }
-    const viewLink = tl.src === 'gn' ? gnLookup : talosLookup;
-    const srcTag = tl.src === 'gn'
-      ? `<span style="font-size:0.58rem;opacity:0.5;margin-left:3px">GN</span>`
-      : `<span style="font-size:0.58rem;opacity:0.5;margin-left:3px">Talos</span>`;
-    const noiseTag = tl.noise
-      ? `<span style="font-size:0.6rem;color:#fbbf24;margin-left:4px" title="Active scanner">⚡</span>` : '';
-    const riotTag = tl.riot
-      ? `<span style="font-size:0.6rem;color:#34d399;margin-left:3px" title="Common trusted service">✓</span>` : '';
-    talosCell = `<a href="${viewLink}" target="_blank" style="color:${c};font-weight:700;text-decoration:none;display:inline-flex;align-items:center;gap:2px">
-      ${tl.rep}${noiseTag}${riotTag}${srcTag}</a>`;
-  } else if (isIP(r.ip)) {
-    talosCell = `<a href="${gnLookup}" target="_blank" class="link-btn" style="color:#a78bfa;border-color:rgba(139,92,246,0.25);background:rgba(139,92,246,0.06)">↗ GreyNoise</a>`;
-  } else {
-    talosCell = `<a href="${talosLookup}" target="_blank" class="link-btn" style="color:#60a5fa;border-color:rgba(59,130,246,0.25);background:rgba(59,130,246,0.06)">↗ Talos</a>`;
-  }
-
+    if (!tl.color) { const low = tl.rep.toLowerCase(); c = (low.includes('poor') || low.includes('untrust') || low.includes('malici') || low.includes('bad')) ? '#f87171' : (low.includes('unfavor') || low.includes('neutral') || low.includes('unknown') || low.includes('moderate') || low.includes('scanner')) ? '#fbbf24' : '#34d399'; }
+    talosCell = `<a href="${tl.src === 'gn' ? gnLookup : talosLookup}" target="_blank" style="color:${c};font-weight:700;text-decoration:none">${tl.rep}</a>`;
+  } else if (isIP(r.ip)) talosCell = `<a href="${gnLookup}" target="_blank" class="link-btn" style="color:#a78bfa">↗ GN</a>`;
+  else talosCell = `<a href="${talosLookup}" target="_blank" class="link-btn" style="color:#60a5fa">↗ Talos</a>`;
   const country = vt.country || ab.country || '—';
   const badges = { pending: 'badge-pending', scanning: 'badge-scanning', clean: 'badge-clean', suspicious: 'badge-suspicious', malicious: 'badge-malicious', error: 'badge-error' };
-  const icons  = { pending: '○', scanning: '◎', clean: '✓', suspicious: '⚠', malicious: '✕', error: '!' };
+  const icons = { pending: '○', scanning: '◎', clean: '✓', suspicious: '⚠', malicious: '✕', error: '!' };
   const badge = `<span class="badge ${badges[r.status] || ''}">${icons[r.status] || ''} ${r.status}</span>`;
-
   const vtPath = isIP(r.ip) ? 'ip-address' : 'domain';
   const links = `<div style="display:flex;gap:3px">
     <a href="https://www.virustotal.com/gui/${vtPath}/${r.ip}" target="_blank" class="link-btn">VT</a>
     <a href="https://www.abuseipdb.com/check/${r.ip}" target="_blank" class="link-btn">Abuse</a>
     <a href="https://talosintelligence.com/reputation_center/lookup?search=${r.ip}" target="_blank" class="link-btn">Talos</a>
   </div>`;
-
-  const typeBadge = isIP(r.ip)
-    ? `<span style="font-size:0.58rem;color:var(--text-dim);background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:3px;padding:0 4px;margin-right:4px;vertical-align:middle">IP</span>`
-    : `<span style="font-size:0.58rem;color:#a78bfa;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.2);border-radius:3px;padding:0 4px;margin-right:4px;vertical-align:middle">DOM</span>`;
-
-  const resolvedLine = r.resolvedIP
-    ? `<div style="color:var(--text-dim);font-size:0.62rem;margin-top:2px">→ ${r.resolvedIP}</div>` : '';
-
-  // Domain / rDNS cell — priority: AbuseIPDB domain > rDNS > dash
+  const typeBadge = isIP(r.ip) ? `<span style="font-size:0.58rem;color:var(--text-dim);background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:3px;padding:0 4px;margin-right:4px">IP</span>` : `<span style="font-size:0.58rem;color:#a78bfa;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.2);border-radius:3px;padding:0 4px;margin-right:4px">DOM</span>`;
   let domainCell;
-  if (isDomain(r.ip)) {
-    domainCell = `<span style="color:#a78bfa;font-size:0.75rem">${r.ip}</span>`;
-  } else {
-    const abDomain = ab.domain || null;
-    const rdnsHost = r.rdns || null;
-    const best     = abDomain || rdnsHost;
-    if (best) {
-      const label = best.length > 34 ? best.slice(0, 32) + '…' : best;
-      const src   = abDomain
-        ? `<span style="font-size:0.58rem;color:var(--text-dim);margin-left:4px">AbuseIPDB</span>`
-        : `<span style="font-size:0.58rem;color:var(--text-dim);margin-left:4px">rDNS</span>`;
-      domainCell  = `<span style="font-size:0.73rem;color:var(--text-muted)" title="${best}">${label}</span>${src}`;
-    } else if (r.status === 'scanning' && IS_LOCAL) {
-      domainCell = `<span class="spinner"></span>`;
-    } else {
-      domainCell = dash();
-    }
-  }
-
+  if (isDomain(r.ip)) domainCell = `<span style="color:#a78bfa;font-size:0.75rem">${r.ip}</span>`;
+  else { const best = ab.domain || r.rdns; if (best) domainCell = `<span style="font-size:0.73rem;color:var(--text-muted)">${esc(best)}</span>`; else domainCell = dash(); }
   tr.innerHTML = `
-    <td class="mono">
-      <span style="color:var(--text-dim);font-size:0.65rem;margin-right:5px">${r.idx + 1}</span>${typeBadge}${r.ip}${resolvedLine}
-    </td>
+    <td class="mono"><span style="color:var(--text-dim);font-size:0.65rem;margin-right:5px">${r.idx + 1}</span>${typeBadge}${esc(r.ip)}</td>
     <td>${domainCell}</td>
     <td>${vtCell}</td>
     <td>${abuseCell}</td>
     <td>${talosCell}</td>
-    <td style="font-size:0.73rem;color:var(--text-muted)">${country}</td>
+    <td style="font-size:0.73rem;color:var(--text-muted)">${esc(country)}</td>
     <td>${badge}</td>
     <td>${links}</td>
   `;
   return tr;
 }
-
 const dash = () => `<span style="color:var(--text-dim)">—</span>`;
-const errCell = msg => `<span style="color:#f87171;font-size:0.68rem;opacity:0.85;cursor:help" title="${esc(msg)}">⚠ ${msg.length > 18 ? msg.slice(0,18)+'…' : msg}</span>`;
+const errCell = msg => `<span style="color:#f87171;font-size:0.68rem;cursor:help" title="${esc(msg)}">⚠ ${esc(msg.length > 18 ? msg.slice(0,18)+'…' : msg)}</span>`;
 
 function refreshStats() {
   const c = { clean: 0, suspicious: 0, malicious: 0, error: 0 };
   for (const r of S.results) if (r.status in c) c[r.status]++;
-  animNum('sClean', c.clean); animNum('sSus', c.suspicious);
-  animNum('sMal', c.malicious); animNum('sErr', c.error);
-  animNum('sTotal', S.results.length);
+  animNum('sClean', c.clean); animNum('sSus', c.suspicious); animNum('sMal', c.malicious); animNum('sErr', c.error); animNum('sTotal', S.results.length);
 }
-
-function animNum(id, val) {
-  const el = document.getElementById(id);
-  if (el && el.textContent !== String(val)) {
-    el.textContent = val;
-    el.style.transform = 'scale(1.15)';
-    setTimeout(() => el.style.transform = '', 180);
-  }
-}
-
+function animNum(id, val) { const el = document.getElementById(id); if (el && el.textContent !== String(val)) el.textContent = val; }
 function refreshProgress(done = false) {
   const pct = S.total ? Math.round(S.processed / S.total * 100) : 0;
   document.getElementById('progressFill').style.width = pct + '%';
   document.getElementById('progressText').textContent = `${S.processed} / ${S.total}  (${pct}%)`;
   if (S.startTime && S.processed > 0) {
-    const elapsed = (Date.now() - S.startTime) / 1000;
-    const rate = S.processed / elapsed;
+    const el = (Date.now() - S.startTime) / 1000;
+    const rate = S.processed / el;
     const left = (S.total - S.processed) / rate;
-    document.getElementById('rateEl').textContent = `${rate.toFixed(1)} IPs/sec`;
     document.getElementById('etaText').textContent = done ? '✓ Complete!' : S.processed < S.total ? `ETA ${left > 60 ? Math.round(left/60)+'m' : Math.round(left)+'s'}` : '';
   }
   renderAllRows();
 }
-
 function refreshPagination(total) {
   const pages = Math.ceil(total / S.pageSize);
   const s = S.page * S.pageSize;
   const e = Math.min(s + S.pageSize, total);
   document.getElementById('pageInfo').textContent = total ? `Showing ${s+1}–${e} of ${total}` : 'No results';
-  const ctrl = document.getElementById('pageBtns');
-  ctrl.innerHTML = '';
+  const ctrl = document.getElementById('pageBtns'); ctrl.innerHTML = '';
   if (pages <= 1) return;
-  const btn = (label, pg, dis) => {
-    const b = document.createElement('button');
-    b.className = 'btn btn-ghost btn-sm' + (pg === S.page ? ' btn-primary' : '');
-    b.style.minWidth = '30px'; b.textContent = label; b.disabled = dis;
-    b.onclick = () => { S.page = pg; renderAllRows(); };
-    return b;
-  };
+  const btn = (label, pg, dis) => { const b = document.createElement('button'); b.className = 'btn btn-ghost btn-sm' + (pg === S.page ? ' btn-primary' : ''); b.style.minWidth = '30px'; b.textContent = label; b.disabled = dis; b.onclick = () => { S.page = pg; renderAllRows(); }; return b; };
   ctrl.appendChild(btn('«', 0, S.page === 0));
   ctrl.appendChild(btn('‹', S.page-1, S.page === 0));
   const lo = Math.max(0, Math.min(S.page-2, pages-5));
@@ -1713,96 +970,53 @@ function refreshPagination(total) {
   ctrl.appendChild(btn('›', S.page+1, S.page >= pages-1));
   ctrl.appendChild(btn('»', pages-1, S.page >= pages-1));
 }
-
 function refreshKeyStatus() {
-  const vtC = vtKM?.count() || S.keys.vt.filter(k=>k).length;
-  const abuseC = abuseKM?.count() || S.keys.abuse.filter(k=>k).length;
-  const vtL = vtKM?.limitedCount() || 0;
-  const abuseL = abuseKM?.limitedCount() || 0;
+  const vtC = vtKM?.count() || S.keys.vt.filter(k=>k.trim()).length;
+  const abuseC = abuseKM?.count() || S.keys.abuse.filter(k=>k.trim()).length;
   const parts = [];
-  if (vtC) parts.push(`VT: ${vtC-vtL}/${vtC} active`);
-  if (abuseC) parts.push(`Abuse: ${abuseC-abuseL}/${abuseC} active`);
-  const txt = parts.join(' · ') || 'No keys configured';
-  document.getElementById('apiStatusMeta').textContent = txt;
-  document.getElementById('keyStatusInline').textContent = parts.join(' · ');
+  if (vtC) parts.push(`VT: ${vtC}`);
+  if (abuseC) parts.push(`Abuse: ${abuseC}`);
+  document.getElementById('apiStatusMeta').textContent = parts.join(' · ') || 'No keys configured';
 }
 
-// ── Key UI ──
 function renderKeys() {
-  buildKeys('vt-keys', 'vt');
-  buildKeys('abuse-keys', 'abuse');
+  buildKeys('vt-keys', 'vt', 4);
+  buildKeys('abuse-keys', 'abuse', 4);
+  buildKeys('mb-keys', 'mb', 1);
+  buildKeys('otx-keys', 'otx', 1);
   refreshKeyStatus();
 }
-
-function buildKeys(id, svc) {
-  const el = document.getElementById(id);
+function buildKeys(id, svc, count) {
+  const el = document.getElementById(id); if (!el) return;
   el.innerHTML = '';
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < count; i++) {
     const val = S.keys[svc][i] || '';
     const d = document.createElement('div');
     d.className = 'key-row';
     d.innerHTML = `
       <span class="key-num">${i+1}</span>
       <span class="key-status ${val.trim() ? 'key-filled' : 'key-empty'}" id="ks-${svc}-${i}"></span>
-      <input type="password" class="key-input" id="k-${svc}-${i}"
-        placeholder="Paste API key…" value="${esc(val)}"
-        oninput="updateKey('${svc}',${i},this.value)">
-      <button class="icon-btn" onclick="toggleVis('${svc}',${i})" title="Show/hide">👁</button>
-      <button class="icon-btn danger" onclick="clearKey('${svc}',${i})" title="Clear">✕</button>
+      <input type="password" class="key-input" id="k-${svc}-${i}" placeholder="Paste API key…" value="${esc(val)}" oninput="updateKey('${svc}',${i},this.value)">
+      <button class="icon-btn" onclick="toggleVis('${svc}',${i})">👁</button>
+      <button class="icon-btn danger" onclick="clearKey('${svc}',${i})">✕</button>
     `;
     el.appendChild(d);
   }
 }
-
-function updateKey(svc, i, val) {
-  S.keys[svc][i] = val;
-  const dot = document.getElementById(`ks-${svc}-${i}`);
-  if (dot) dot.className = 'key-status ' + (val.trim() ? 'key-filled' : 'key-empty');
-  saveSettings(); refreshKeyStatus(); flashSaved();
-}
-
-function flashSaved() {
-  const el = document.getElementById('savedPulse');
-  if (!el) return;
-  el.style.display = 'inline';
-  clearTimeout(flashSaved._t);
-  flashSaved._t = setTimeout(() => { el.style.display = 'none'; }, 2000);
-}
-
-function clearKey(svc, i) {
-  S.keys[svc][i] = '';
-  const el = document.getElementById(`k-${svc}-${i}`);
-  if (el) el.value = '';
-  updateKey(svc, i, '');
-}
-
-function toggleVis(svc, i) {
-  const el = document.getElementById(`k-${svc}-${i}`);
-  if (el) el.type = el.type === 'password' ? 'text' : 'password';
-}
-
+function updateKey(svc, i, val) { S.keys[svc][i] = val; const dot = document.getElementById(`ks-${svc}-${i}`); if (dot) dot.className = 'key-status ' + (val.trim() ? 'key-filled' : 'key-empty'); saveSettings(); refreshKeyStatus(); flashSaved(); }
+function flashSaved() { const el = document.getElementById('savedPulse'); if (!el) return; el.style.display = 'inline'; clearTimeout(flashSaved._t); flashSaved._t = setTimeout(() => { el.style.display = 'none'; }, 2000); }
+function clearKey(svc, i) { S.keys[svc][i] = ''; const el = document.getElementById(`k-${svc}-${i}`); if (el) el.value = ''; updateKey(svc, i, ''); }
+function toggleVis(svc, i) { const el = document.getElementById(`k-${svc}-${i}`); if (el) el.type = el.type === 'password' ? 'text' : 'password'; }
 function toggleAllKeys() {
   S.showKeys = !S.showKeys;
-  ['vt','abuse'].forEach(svc => {
-    for (let i = 0; i < 4; i++) {
-      const el = document.getElementById(`k-${svc}-${i}`);
-      if (el) el.type = S.showKeys ? 'text' : 'password';
-    }
-  });
+  [['vt',4],['abuse',4],['mb',1],['otx',1]].forEach(([svc, n]) => { for (let i = 0; i < n; i++) { const el = document.getElementById(`k-${svc}-${i}`); if (el) el.type = S.showKeys ? 'text' : 'password'; } });
 }
+function clearApiKeys() { if (!confirm('Clear all API keys?')) return; S.keys = { vt: ['','','',''], abuse: ['','','',''], mb: [''], otx: [''] }; renderKeys(); saveSettings(); }
 
-function clearApiKeys() {
-  if (!confirm('Clear all API keys from localStorage?')) return;
-  S.keys = { vt: ['','','',''], abuse: ['','','',''] };
-  renderKeys(); saveSettings();
-}
-
-// ── CSV ──
+// ── CSV IP ──
 let csvRows = null;
-
 function handleCSVUpload(ev) {
-  const file = ev.target.files[0];
-  if (!file) return;
+  const file = ev.target.files[0]; if (!file) return;
   const reader = new FileReader();
   reader.onload = e => {
     const lines = e.target.result.split('\n').filter(l => l.trim());
@@ -1811,117 +1025,380 @@ function handleCSVUpload(ev) {
     let best = 0;
     for (let c = 0; c < header.length; c++) { if (/ip|address|host/i.test(header[c])) { best = c; break; } }
     const sel = document.getElementById('csvColumn');
-    sel.innerHTML = '<option value="auto">Auto</option>';
-    header.forEach((h, i) => {
-      const o = document.createElement('option');
-      o.value = i; o.textContent = `Col ${i+1}: ${h.trim().slice(0,20)}`;
-      if (i === best) o.selected = true;
-      sel.appendChild(o);
-    });
-    document.getElementById('csvSelector').classList.add('show');
+    if (sel) { sel.innerHTML = '<option value="auto">Auto</option>'; header.forEach((h, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `Col ${i+1}`; sel.appendChild(o); }); }
     applyCSVColumn(best);
-    notify('success', `CSV loaded: ${lines.length} rows`);
   };
   reader.readAsText(file);
   ev.target.value = '';
 }
-
 function applyCSVColumn(force) {
   if (!csvRows) return;
-  const sel = document.getElementById('csvColumn');
-  const col = force !== undefined ? force : (sel.value === 'auto' ? 0 : parseInt(sel.value));
+  const col = force !== undefined ? force : 0;
   const ips = csvRows.map(r => (r[col] || '').trim().replace(/['"]/g, '')).filter(isTarget);
   document.getElementById('ipInput').value = [...new Set(ips)].join('\n');
   updateIPCount();
-  notify('info', `${ips.length} IPs from CSV column`);
 }
-
 function updateIPCount() {
   const all = parseIPs(document.getElementById('ipInput').value);
   const badge = document.getElementById('ipCountBadge');
-  if (!all.length) { badge.textContent = ''; badge.style.display = 'none'; return; }
+  if (!all.length) { badge.style.display = 'none'; return; }
   const unique = new Set(all).size;
-  badge.textContent = all.length === unique
-    ? `${all.length.toLocaleString()} IPs`
-    : `${all.length.toLocaleString()} total · ${unique.toLocaleString()} unique`;
+  badge.textContent = all.length === unique ? `${all.length} IPs` : `${all.length} total · ${unique} unique`;
   badge.style.display = 'inline-flex';
 }
+function clearIPs() { document.getElementById('ipInput').value = ''; csvRows = null; updateIPCount(); }
+function deduplicateIPs() { const all = parseIPs(document.getElementById('ipInput').value); const u = [...new Set(all)]; document.getElementById('ipInput').value = u.join('\n'); updateIPCount(); notify('success', `${u.length} unique`); }
+function loadSamples() { document.getElementById('ipInput').value = ['1.1.1.1','8.8.8.8','185.220.101.45','9.9.9.9'].join('\n'); updateIPCount(); }
 
-function clearIPs() {
-  document.getElementById('ipInput').value = '';
-  document.getElementById('csvSelector').classList.remove('show');
-  csvRows = null; updateIPCount();
-}
-
-function deduplicateIPs() {
-  const all = parseIPs(document.getElementById('ipInput').value);
-  const unique = [...new Set(all)];
-  document.getElementById('ipInput').value = unique.join('\n');
-  const removed = all.length - unique.length;
-  updateIPCount();
-  notify('success', removed > 0 ? `${unique.length.toLocaleString()} unique IPs — removed ${removed.toLocaleString()} duplicates` : `${unique.length.toLocaleString()} unique IPs`);
-}
-
-function loadSamples() {
-  document.getElementById('ipInput').value = ['1.1.1.1','8.8.8.8','8.8.4.4','9.9.9.9','185.220.101.45','103.21.244.0','91.108.4.0','195.54.160.149','virustotal.com','abuseipdb.com'].join('\n');
-  updateIPCount();
-}
-
-// ── Export ──
 function exportCSV() {
-  const cols = ['Target','Resolved_IP','Domain','Status','VT_Mal','VT_Sus','VT_Total','VT_Country','VT_ASOwner','VT_Cats','Abuse_Score','Abuse_Domain','Abuse_Country','Abuse_ISP','Abuse_Usage','GN_Classification','GN_Noise','GN_Link','Talos_Link'];
-  const rows = S.results.map(r => {
-    const vt = r.vt||{}, ab = r.abuse||{}, tl = r.talos||{};
-    const domainVal = isDomain(r.ip) ? r.ip : (ab.domain || r.rdns || '');
-    return [r.ip, r.resolvedIP??'', domainVal, r.status, vt.mal??'', vt.sus??'', vt.tot??'', vt.country??'', vt.asOwner??'', vt.cats??'', ab.score??'', ab.domain??'', ab.country??'', ab.isp??'', ab.usage??'', tl.rep??'', tl.noise??'', tl.gnLink??'', tl.talosLink??'']
-      .map(v => `"${String(v).replace(/"/g,'""')}"`).join(',');
-  });
+  const cols = ['Target','Domain','Status','VT_Mal','VT_Sus','VT_Total','VT_Country','Abuse_Score','Abuse_Country','Abuse_ISP','GN_Classification'];
+  const rows = S.results.map(r => { const vt = r.vt||{}, ab = r.abuse||{}, tl = r.talos||{}; return [r.ip, ab.domain||'', r.status, vt.mal??'', vt.sus??'', vt.tot??'', vt.country??'', ab.score??'', ab.country??'', ab.isp??'', tl.rep??''].map(v => `"${String(v).replace(/"/g,'""')}"`).join(','); });
   dl('ip-scan.csv', [cols.join(','), ...rows].join('\r\n'), 'text/csv');
 }
-
 function exportJSON() { dl('ip-scan.json', JSON.stringify(S.results, null, 2), 'application/json'); }
+function dl(name, content, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+function copyVisible() { navigator.clipboard.writeText(getVisible().map(r => r.ip).join('\n')).then(() => notify('success', `${getVisible().length} copied`)); }
+function sortBy(key) { if (S.sortKey === key) S.sortDir *= -1; else { S.sortKey = key; S.sortDir = 1; } S.page = 0; renderAllRows(); }
+function setFilter(f, el) { S.filter = f; S.page = 0; document.querySelectorAll('#modeIP .filter-tab').forEach(t => t.classList.remove('active')); el.classList.add('active'); renderAllRows(); }
+function updateSearch() { S.search = document.getElementById('searchInput').value.trim(); S.page = 0; renderAllRows(); }
+function updateMinAbuse() { const v = parseInt(document.getElementById('minAbuseInput').value) || 0; S.minAbuse = Math.max(0, Math.min(100, v)); S.page = 0; renderAllRows(); }
 
-function dl(name, content, type) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([content], { type }));
-  a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+// ═══ HASH SCAN ═══
+function calcTIScore(res) {
+  const mb = res.mb || {}, tf = res.tf || {}, otx = res.otx || {}, circl = res.circl || {};
+
+  if (circl.known_good) {
+    return { score: 2, label: 'clean', parts: { mb: 0, tf: 0, otx: 0, nsrl: 100 }, override: 'NSRL known-good' };
+  }
+
+  const mbHit  = mb && !mb.err && !mb.missing && mb.family;
+  const tfHit  = tf && !tf.err && !tf.missing && tf.ioc_count > 0;
+  const otxHit = otx && !otx.err && !otx.missing && otx.pulse_count > 0;
+
+  if (!mbHit && !tfHit && !otxHit) return null;
+
+  const mbScore  = mbHit ? 100 : 0;
+  const tfScore  = tfHit ? Math.min(50 + tf.ioc_count * 10, 100) : 0;
+  const otxScore = otxHit ? Math.min(otx.pulse_count * 10, 90) : 0;
+
+  let score = 0.40 * mbScore + 0.30 * tfScore + 0.30 * otxScore;
+  if (mbHit)                      score = Math.max(score, 75);
+  if (tfHit)                      score = Math.max(score, 60);
+  if (otxHit && otx.pulse_count >= 3) score = Math.max(score, 45);
+  score = Math.max(0, Math.min(100, Math.round(score)));
+
+  let label;
+  if (score >= 80) label = 'critical';
+  else if (score >= 60) label = 'high';
+  else if (score >= 30) label = 'medium';
+  else if (score >= 10) label = 'low';
+  else label = 'clean';
+
+  return { score, label, parts: { mb: mbScore, tf: tfScore, otx: otxScore } };
 }
 
-function copyVisible() {
-  const ips = getVisible().map(r => r.ip).join('\n');
-  navigator.clipboard.writeText(ips).then(() => notify('success', `${getVisible().length} IPs copied to clipboard`));
+function hashStatus(res) {
+  if (res.circl?.known_good) return 'clean';
+
+  const sources = [
+    HS.svc.mb && res.mb,
+    HS.svc.tf && res.tf,
+    HS.svc.otx && res.otx,
+  ].filter(Boolean);
+
+  const responded = sources.filter(s => !s.err);
+  if (responded.length === 0) return 'error';
+
+  const ti = calcTIScore(res);
+  if (!ti) return 'unknown';
+
+  if (ti.label === 'critical' || ti.label === 'high') return 'malicious';
+  if (ti.label === 'medium' || ti.label === 'low') return 'suspicious';
+  return 'clean';
 }
 
-// ── Sort / Filter ──
-function sortBy(key) {
-  document.querySelectorAll('thead th').forEach(th => th.classList.remove('sorted'));
-  const thId = `th-${key}`;
-  const th = document.getElementById(thId);
-  if (th) th.classList.add('sorted');
-  if (S.sortKey === key) S.sortDir *= -1; else { S.sortKey = key; S.sortDir = 1; }
-  S.page = 0; renderAllRows();
+async function scanHashRes(hash, res) {
+  res.status = 'scanning';
+  renderHashRow(res.idx);
+  const tasks = [];
+  if (HS.svc.mb)    tasks.push(mbFetch(hash).then(v => res.mb = v).catch(e => res.mb = { err: e.msg || 'MB error' }));
+  if (HS.svc.tf)    tasks.push(tfFetch(hash).then(v => res.tf = v).catch(e => res.tf = { err: e.msg || 'TF error' }));
+  if (HS.svc.circl) tasks.push(circlFetch(hash).then(v => res.circl = v).catch(e => res.circl = { err: e.msg || 'CIRCL error' }));
+  if (HS.svc.otx)   tasks.push(otxFetch(hash).then(v => res.otx = v).catch(e => res.otx = { err: e.msg || 'OTX error' }));
+  await Promise.all(tasks);
+  res.status = hashStatus(res);
+  res.done = true;
+  renderHashRow(res.idx);
 }
 
-function setFilter(f, el) {
-  S.filter = f; S.page = 0;
-  document.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
-  el.classList.add('active');
-  renderAllRows();
+async function startHashScan() {
+  HS.svc.mb    = document.getElementById('svcMB').checked;
+  HS.svc.tf    = document.getElementById('svcTF').checked;
+  HS.svc.otx   = document.getElementById('svcOTX').checked;
+  HS.svc.circl = document.getElementById('svcCIRCL').checked;
+  const all = parseHashes(document.getElementById('hashInput').value);
+  if (!all.length) { notify('error', 'No valid hashes'); return; }
+  const seen = new Set();
+  const hashes = all.filter(h => seen.has(h) ? false : (seen.add(h), true));
+  HS.results = hashes.map((h, i) => ({ idx: i, hash: h, hashType: hashType(h), status: 'pending', mb: null, tf: null, otx: null, circl: null, done: false }));
+  HS.total = hashes.length; HS.processed = 0; HS.startTime = Date.now();
+  HS.scanning = true; HS.stopped = false; HS.page = 0;
+  document.getElementById('btnHashStart').disabled = true;
+  document.getElementById('btnHashStop').disabled = false;
+  document.getElementById('btnHashCSV').disabled = false;
+  document.getElementById('btnHashJSON').disabled = false;
+  show('hashProgressSection'); show('hashStatsRow'); show('hashResultsCard');
+  renderHashRows(); refreshHashStats();
+  notify('info', `Hash scan: ${hashes.length} · workers: ${HS.concurrency}`);
+  const queue = hashes.map((h, idx) => ({ h, idx }));
+  await Promise.all(Array.from({ length: HS.concurrency }, async () => {
+    while (queue.length > 0 && !HS.stopped) {
+      const job = queue.shift(); if (!job) break;
+      await scanHashRes(job.h, HS.results[job.idx]);
+      HS.processed++;
+      refreshHashStats();
+      refreshHashProgress();
+    }
+  }));
+  HS.scanning = false;
+  document.getElementById('btnHashStart').disabled = false;
+  document.getElementById('btnHashStop').disabled = true;
+  if (!HS.stopped) { notify('success', `Done! ${HS.total} hashes`); refreshHashProgress(true); }
 }
 
-function updateSearch() {
-  S.search = document.getElementById('searchInput').value.trim();
-  S.page = 0; renderAllRows();
+function stopHashScan() { HS.stopped = true; HS.scanning = false; document.getElementById('btnHashStart').disabled = false; document.getElementById('btnHashStop').disabled = true; }
+
+function renderHashRows() {
+  const tbody = document.getElementById('hashResultsBody');
+  const visible = getVisibleHashes();
+  const start = HS.page * HS.pageSize;
+  tbody.innerHTML = '';
+  for (const r of visible.slice(start, start + HS.pageSize)) tbody.appendChild(makeHashRow(r));
+  refreshHashPagination(visible.length);
+}
+function renderHashRow(idx) {
+  const row = document.getElementById(`hrow-${idx}`);
+  if (!row) { renderHashRows(); return; }
+  row.replaceWith(makeHashRow(HS.results[idx]));
+}
+const HASH_STATUS_ORDER = { malicious: 0, suspicious: 1, error: 2, unknown: 3, scanning: 4, pending: 5, clean: 6 };
+
+function getVisibleHashes() {
+  let list = [...HS.results];
+  if (HS.filter !== 'all') {
+    if (HS.filter === 'error') list = list.filter(r => r.status === 'error' || r.status === 'unknown');
+    else list = list.filter(r => r.status === HS.filter);
+  }
+  if (HS.search) { const q = HS.search.toLowerCase(); list = list.filter(r => r.hash.includes(q)); }
+  list.sort((a, b) => {
+    let va, vb;
+    switch (HS.sortKey) {
+      case 'idx': va = a.idx; vb = b.idx; break;
+      case 'ti': va = calcTIScore(a)?.score ?? -1; vb = calcTIScore(b)?.score ?? -1; break;
+      case 'threat': va = (a.mb?.family || a.tf?.family || '').toLowerCase(); vb = (b.mb?.family || b.tf?.family || '').toLowerCase(); break;
+      case 'type': va = a.mb?.fileType || ''; vb = b.mb?.fileType || ''; break;
+      case 'size': va = a.mb?.fileSize ?? -1; vb = b.mb?.fileSize ?? -1; break;
+      case 'firstSeen': {
+        const ts = r => { const arr = [r.mb?.firstSeen, r.tf?.firstSeen, r.otx?.firstSeen].filter(t => typeof t === 'number' && t > 0); return arr.length ? Math.min(...arr) : -1; };
+        va = ts(a); vb = ts(b); break;
+      }
+      case 'tags': va = ((a.mb?.tags || []).concat(a.tf?.tags || []).concat(a.otx?.tags || [])).join(',').toLowerCase(); vb = ((b.mb?.tags || []).concat(b.tf?.tags || []).concat(b.otx?.tags || [])).join(',').toLowerCase(); break;
+      case 'status': va = HASH_STATUS_ORDER[a.status] ?? 9; vb = HASH_STATUS_ORDER[b.status] ?? 9; break;
+      default: va = 0; vb = 0;
+    }
+    return va < vb ? -HS.sortDir : va > vb ? HS.sortDir : 0;
+  });
+  return list;
 }
 
-function updateMinAbuse() {
-  const v = parseInt(document.getElementById('minAbuseInput').value) || 0;
-  S.minAbuse = Math.max(0, Math.min(100, v));
-  S.page = 0; renderAllRows();
+function fmtSize(b) {
+  if (!b && b !== 0) return '—';
+  const u = ['B','KB','MB','GB']; let i = 0, n = b;
+  while (n >= 1024 && i < u.length-1) { n /= 1024; i++; }
+  return `${n.toFixed(n < 10 ? 1 : 0)} ${u[i]}`;
+}
+function fmtDate(sec) { if (!sec) return '—'; return new Date(sec * 1000).toISOString().slice(0, 10); }
+
+function srcBadge(name, source) {
+  if (!source) return `<span style="font-size:0.62rem;color:#4b5563">· ${name}</span>`;
+  if (source.err) return `<span style="font-size:0.62rem;color:#ef4444;cursor:help" title="${esc(source.err)}">! ${name}</span>`;
+  if (source.missing) return `<span style="font-size:0.62rem;color:#6b7280" title="not found">· ${name}</span>`;
+  let extra = '';
+  if (source.ioc_count > 0) extra = ` (${source.ioc_count})`;
+  else if (source.pulse_count > 0) extra = ` (${source.pulse_count})`;
+  else if (source.family) extra = ' ✓';
+  else if (source.known_good) extra = ' ✓';
+  return `<span style="font-size:0.62rem;color:#34d399">✓ ${name}${extra}</span>`;
 }
 
-// ── Settings ──
+function makeHashRow(r) {
+  const tr = document.createElement('tr');
+  tr.id = `hrow-${r.idx}`;
+  const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {};
+
+  const ti = calcTIScore(r);
+  let tiCell;
+  if (r.status === 'scanning') tiCell = `<span class="spinner"></span>`;
+  else if (!ti) tiCell = dash();
+  else {
+    const cmap = { clean: '#34d399', low: '#60a5fa', medium: '#fbbf24', high: '#fb923c', critical: '#f87171' };
+    const c = cmap[ti.label];
+    const tip = ti.override ? `Override: ${ti.override}` : `MB ${ti.parts.mb} · TF ${ti.parts.tf} · OTX ${ti.parts.otx}`;
+    tiCell = `<div class="score-wrap" title="TI ${ti.score}/100 — ${tip}">
+      <span style="color:${c};font-weight:800;font-size:0.85rem">${ti.score}</span>
+      <div class="score-bar"><div class="score-fill" style="width:${ti.score}%;background:${c}"></div></div>
+    </div>`;
+  }
+
+  const srcCell = `<div style="display:flex;flex-direction:column;gap:1px;line-height:1.35">
+    ${srcBadge('MB', r.mb)}
+    ${srcBadge('TF', r.tf)}
+    ${srcBadge('OTX', r.otx)}
+    ${srcBadge('NSRL', r.circl)}
+  </div>`;
+
+  const families = [...new Set([mb.family, tf.family, ...(tf.families||[]), ...(otx.malwareFamilies||[])].filter(Boolean))];
+  let threatCell = dash();
+  if (families.length) {
+    const c = ti && (ti.label === 'critical' || ti.label === 'high') ? '#f87171' : ti && ti.label === 'medium' ? '#fbbf24' : 'var(--text-muted)';
+    const actors = (otx.adversaries || []).slice(0,2).join(', ');
+    threatCell = `<span style="color:${c};font-weight:600;font-size:0.73rem">${esc(families[0])}</span>`;
+    if (families.length > 1) threatCell += `<div style="font-size:0.6rem;color:var(--text-dim);margin-top:2px">+ ${esc(families.slice(1,3).join(', '))}</div>`;
+    if (actors) threatCell += `<div style="font-size:0.6rem;color:#a78bfa;margin-top:2px">🎭 ${esc(actors)}</div>`;
+  } else if (circl.known_good) {
+    threatCell = `<span style="color:#34d399;font-size:0.72rem">${esc(circl.product || 'NSRL known-good')}</span>`;
+  }
+
+  const fileType = mb.fileType || (circl.fileName ? 'known-file' : null);
+  const typeCell = fileType ? `<span style="font-size:0.73rem;color:var(--text-muted)">${esc(fileType)}</span>` : dash();
+  const sizeCell = mb.fileSize ? `<span style="font-size:0.73rem;color:var(--text-muted)">${fmtSize(mb.fileSize)}</span>` : dash();
+
+  const tsList = [mb.firstSeen, tf.firstSeen, otx.firstSeen].filter(t => typeof t === 'number' && t > 0);
+  const firstSeen = tsList.length ? Math.min(...tsList) : null;
+  const fsCell = firstSeen ? `<span style="font-size:0.7rem;color:var(--text-muted)" title="${new Date(firstSeen*1000).toISOString()}">${fmtDate(firstSeen)}</span>` : dash();
+
+  const parts = [];
+  if (mb.tags && mb.tags.length) parts.push(`<span style="font-size:0.63rem;color:var(--text-dim)">MB: ${esc(mb.tags.slice(0,3).join(', '))}</span>`);
+  if (tf.tags && tf.tags.length) parts.push(`<span style="font-size:0.63rem;color:var(--text-dim)">TF: ${esc(tf.tags.slice(0,3).join(', '))}</span>`);
+  if (otx.tags && otx.tags.length) parts.push(`<span style="font-size:0.63rem;color:var(--text-dim)">OTX: ${esc(otx.tags.slice(0,3).join(', '))}</span>`);
+  if (mb.delivery) parts.push(`<span style="font-size:0.62rem;color:var(--text-dim)">📦 ${esc(mb.delivery)}</span>`);
+  if (tf.reporter) parts.push(`<span style="font-size:0.62rem;color:var(--text-dim)">👤 ${esc(tf.reporter)}</span>`);
+  const metaCell = parts.length ? parts.join('<br>') : dash();
+
+  const badges = { pending: 'badge-pending', scanning: 'badge-scanning', clean: 'badge-clean', suspicious: 'badge-suspicious', malicious: 'badge-malicious', error: 'badge-error', unknown: 'badge-unknown' };
+  const icons = { pending: '○', scanning: '◎', clean: '✓', suspicious: '⚠', malicious: '✕', error: '!', unknown: '?' };
+  const badge = `<span class="badge ${badges[r.status] || ''}">${icons[r.status] || ''} ${r.status}</span>`;
+
+  const hashCell = `<span style="font-size:0.62rem;color:var(--text-dim);margin-right:4px">${r.hashType}</span><span style="font-family:'SF Mono',monospace;font-size:0.7rem" title="${esc(r.hash)}">${esc(r.hash.slice(0,10))}…${esc(r.hash.slice(-8))}</span>`;
+
+  const links = `<div style="display:flex;gap:3px;flex-wrap:wrap">
+    <a href="https://bazaar.abuse.ch/sample/${r.hash}/" target="_blank" class="link-btn">MB</a>
+    <a href="https://threatfox.abuse.ch/browse.php?search=ioc:${r.hash}" target="_blank" class="link-btn">TF</a>
+    <a href="https://otx.alienvault.com/indicator/file/${r.hash}" target="_blank" class="link-btn">OTX</a>
+    <a href="https://hashlookup.circl.lu/lookup/sha256/${r.hash}" target="_blank" class="link-btn">CIRCL</a>
+  </div>`;
+
+  tr.innerHTML = `
+    <td class="mono"><span style="color:var(--text-dim);font-size:0.65rem;margin-right:5px">${r.idx + 1}</span>${hashCell}</td>
+    <td>${tiCell}</td>
+    <td>${srcCell}</td>
+    <td>${threatCell}</td>
+    <td>${typeCell}</td>
+    <td>${sizeCell}</td>
+    <td>${fsCell}</td>
+    <td>${metaCell}</td>
+    <td>${badge}</td>
+    <td>${links}</td>
+  `;
+  return tr;
+}
+
+function refreshHashStats() {
+  const c = { clean: 0, suspicious: 0, malicious: 0, error: 0 };
+  for (const r of HS.results) { if (r.status === 'unknown') c.error++; else if (r.status in c) c[r.status]++; }
+  animNum('hClean', c.clean); animNum('hSus', c.suspicious); animNum('hMal', c.malicious); animNum('hErr', c.error); animNum('hTotal', HS.results.length);
+}
+function refreshHashProgress(done = false) {
+  const pct = HS.total ? Math.round(HS.processed / HS.total * 100) : 0;
+  document.getElementById('hashProgressFill').style.width = pct + '%';
+  document.getElementById('hashProgressText').textContent = `${HS.processed} / ${HS.total}  (${pct}%)`;
+  if (HS.startTime && HS.processed > 0) {
+    const el = (Date.now() - HS.startTime) / 1000;
+    const rate = HS.processed / el;
+    const left = (HS.total - HS.processed) / rate;
+    document.getElementById('hashEtaText').textContent = done ? '✓ Complete!' : HS.processed < HS.total ? `ETA ${left > 60 ? Math.round(left/60)+'m' : Math.round(left)+'s'}` : '';
+  }
+}
+function refreshHashPagination(total) {
+  const pages = Math.ceil(total / HS.pageSize);
+  const s = HS.page * HS.pageSize;
+  const e = Math.min(s + HS.pageSize, total);
+  document.getElementById('hashPageInfo').textContent = total ? `Showing ${s+1}–${e} of ${total}` : 'No results';
+  const ctrl = document.getElementById('hashPageBtns'); ctrl.innerHTML = '';
+  if (pages <= 1) return;
+  const btn = (label, pg, dis) => { const b = document.createElement('button'); b.className = 'btn btn-ghost btn-sm' + (pg === HS.page ? ' btn-primary' : ''); b.style.minWidth = '30px'; b.textContent = label; b.disabled = dis; b.onclick = () => { HS.page = pg; renderHashRows(); }; return b; };
+  ctrl.appendChild(btn('«', 0, HS.page === 0));
+  ctrl.appendChild(btn('‹', HS.page-1, HS.page === 0));
+  const lo = Math.max(0, Math.min(HS.page-2, pages-5));
+  for (let p = lo; p < Math.min(lo+5, pages); p++) ctrl.appendChild(btn(p+1, p));
+  ctrl.appendChild(btn('›', HS.page+1, HS.page >= pages-1));
+  ctrl.appendChild(btn('»', pages-1, HS.page >= pages-1));
+}
+
+function sortHashes(key) { if (HS.sortKey === key) HS.sortDir *= -1; else { HS.sortKey = key; HS.sortDir = 1; } HS.page = 0; renderHashRows(); }
+function setHashFilter(f, el) { HS.filter = f; HS.page = 0; document.querySelectorAll('#modeHash .filter-tab').forEach(t => t.classList.remove('active')); el.classList.add('active'); renderHashRows(); }
+function updateHashSearch() { HS.search = document.getElementById('hashSearchInput').value.trim().toLowerCase(); HS.page = 0; renderHashRows(); }
+
+function handleHashUpload(ev) {
+  const file = ev.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const found = parseHashes(e.target.result);
+    document.getElementById('hashInput').value = [...new Set(found)].join('\n');
+    updateHashCount();
+    notify('success', `${found.length} hashes loaded`);
+  };
+  reader.readAsText(file);
+  ev.target.value = '';
+}
+function updateHashCount() {
+  const all = parseHashes(document.getElementById('hashInput').value);
+  const badge = document.getElementById('hashCountBadge');
+  if (!all.length) { badge.style.display = 'none'; return; }
+  const unique = new Set(all).size;
+  badge.textContent = all.length === unique ? `${all.length} hashes` : `${all.length} total · ${unique} unique`;
+  badge.style.display = 'inline-flex';
+}
+function clearHashes() { document.getElementById('hashInput').value = ''; updateHashCount(); }
+function dedupeHashes() { const all = parseHashes(document.getElementById('hashInput').value); const u = [...new Set(all)]; document.getElementById('hashInput').value = u.join('\n'); updateHashCount(); notify('success', `${u.length} unique`); }
+function loadHashSamples() {
+  document.getElementById('hashInput').value = [
+    '44d88612fea8a8f36de82e1278abb02f',
+    '275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f',
+    'ed01ebfbc9eb5bbea545af4d01bf5f1071661840480439c6e5babe8e080e41aa',
+    '027cc450ef5f8c5f653329641ec1fed91f694e0d229928963b30f6b0d7d3a745',
+  ].join('\n');
+  updateHashCount();
+}
+function copyVisibleHashes() { navigator.clipboard.writeText(getVisibleHashes().map(r => r.hash).join('\n')).then(() => notify('success', `${getVisibleHashes().length} copied`)); }
+
+function exportHashCSV() {
+  const cols = ['Hash','Type','Status','TI_Score','TI_Label','MB_Family','MB_FileName','MB_FileType','MB_FileSize','MB_FirstSeen','MB_Tags','MB_Delivery','TF_IoC_Count','TF_Family','TF_ThreatType','TF_Confidence','TF_FirstSeen','TF_Tags','TF_Reporter','OTX_PulseCount','OTX_MalwareFamilies','OTX_Adversaries','OTX_Tags','CIRCL_KnownGood','CIRCL_Product'];
+  const rows = HS.results.map(r => {
+    const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {};
+    const ti = calcTIScore(r);
+    return [
+      r.hash, r.hashType, r.status, ti?.score ?? '', ti?.label ?? '',
+      mb.family ?? '', mb.fileName ?? '', mb.fileType ?? '', mb.fileSize ?? '', mb.firstSeen ?? '', (mb.tags || []).join(';'), mb.delivery ?? '',
+      tf.ioc_count ?? 0, tf.family ?? '', (tf.threatTypes || []).join(';'), tf.confidence ?? '', tf.firstSeen ?? '', (tf.tags || []).join(';'), tf.reporter ?? '',
+      otx.pulse_count ?? 0, (otx.malwareFamilies || []).join(';'), (otx.adversaries || []).join(';'), (otx.tags || []).join(';'),
+      circl.known_good ? 'yes' : 'no', circl.product ?? '',
+    ].map(v => `"${String(v).replace(/"/g,'""')}"`).join(',');
+  });
+  dl('hash-scan.csv', [cols.join(','), ...rows].join('\r\n'), 'text/csv');
+}
+function exportHashJSON() { const out = HS.results.map(r => ({ ...r, ti: calcTIScore(r) })); dl('hash-scan.json', JSON.stringify(out, null, 2), 'application/json'); }
+
 function saveSettings() {
   S.concurrency = parseInt(document.getElementById('concurrency').value);
   S.vtDelay = parseInt(document.getElementById('vtDelay').value) || 15000;
@@ -1929,132 +1406,117 @@ function saveSettings() {
   S.svc.vt = document.getElementById('svcVT').checked;
   S.svc.abuse = document.getElementById('svcAbuse').checked;
   S.svc.talos = document.getElementById('svcTalos').checked;
-  try {
-    localStorage.setItem('ipscn', JSON.stringify({ keys: S.keys, concurrency: S.concurrency, vtDelay: S.vtDelay, corsProxy: S.corsProxy, svc: S.svc }));
-  } catch {}
+  try { localStorage.setItem('ipscn', JSON.stringify({ keys: S.keys, concurrency: S.concurrency, vtDelay: S.vtDelay, corsProxy: S.corsProxy, svc: S.svc })); } catch {}
 }
-
+function saveHashSettings() {
+  HS.concurrency = parseInt(document.getElementById('hashConcurrency').value);
+  try { localStorage.setItem('hashscn', JSON.stringify({ concurrency: HS.concurrency, svc: HS.svc })); } catch {}
+}
 function loadSettings() {
   try {
     const d = JSON.parse(localStorage.getItem('ipscn') || '{}');
     if (d.keys) {
-      S.keys.vt = (d.keys.vt || S.keys.vt).slice(0,4).concat(['','','','']).slice(0,4);
-      S.keys.abuse = (d.keys.abuse || S.keys.abuse).slice(0,4).concat(['','','','']).slice(0,4);
+      S.keys.vt = (d.keys.vt || []).slice(0,4).concat(['','','','']).slice(0,4);
+      S.keys.abuse = (d.keys.abuse || []).slice(0,4).concat(['','','','']).slice(0,4);
+      S.keys.mb = (d.keys.mb || ['']).slice(0,1);
+      S.keys.otx = (d.keys.otx || ['']).slice(0,1);
     }
     if (d.concurrency) { S.concurrency = d.concurrency; document.getElementById('concurrency').value = d.concurrency; }
     if (d.vtDelay) { S.vtDelay = d.vtDelay; document.getElementById('vtDelay').value = d.vtDelay; }
     S.corsProxy = d.corsProxy || 'https://ip-reputation-scanner-avl5.onrender.com';
     document.getElementById('corsProxy').value = S.corsProxy;
-    if (d.svc) {
-      S.svc = { ...S.svc, ...d.svc };
-      document.getElementById('svcVT').checked    = S.svc.vt;
-      document.getElementById('svcAbuse').checked  = S.svc.abuse;
-      document.getElementById('svcTalos').checked  = S.svc.talos;
-      updateSvcToggle('vt'); updateSvcToggle('abuse'); updateSvcToggle('talos');
-    }
+    if (d.svc) { S.svc = { ...S.svc, ...d.svc }; document.getElementById('svcVT').checked = S.svc.vt; document.getElementById('svcAbuse').checked = S.svc.abuse; document.getElementById('svcTalos').checked = S.svc.talos; updateSvcToggle('vt'); updateSvcToggle('abuse'); updateSvcToggle('talos'); }
+  } catch {}
+  try {
+    const h = JSON.parse(localStorage.getItem('hashscn') || '{}');
+    if (h.concurrency) { HS.concurrency = h.concurrency; document.getElementById('hashConcurrency').value = h.concurrency; }
+    if (h.svc) { HS.svc = { ...HS.svc, ...h.svc }; document.getElementById('svcMB').checked = HS.svc.mb; document.getElementById('svcTF').checked = HS.svc.tf; document.getElementById('svcOTX').checked = HS.svc.otx; document.getElementById('svcCIRCL').checked = HS.svc.circl; updateHashSvcToggle(); }
   } catch {}
 }
-
 function updateSvcToggle(svc) {
   const map = { abuse: 'lbl-abuse', talos: 'lbl-talos' };
   const checked = document.getElementById(`svc${svc.charAt(0).toUpperCase()+svc.slice(1)}`).checked;
-  const lbl = document.getElementById(map[svc]);
-  if (lbl) lbl.classList.toggle('active', checked);
+  const lbl = document.getElementById(map[svc]); if (lbl) lbl.classList.toggle('active', checked);
   if (svc === 'vt') {
-    const btn  = document.getElementById('btnVT');
-    const lbl2 = document.getElementById('vtBtnLabel');
-    const cb   = document.getElementById('svcVT');
-    if (btn) {
-      btn.style.borderColor  = checked ? 'rgba(99,102,241,0.75)' : 'rgba(99,102,241,0.3)';
-      btn.style.background   = checked ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.06)';
-      btn.style.color        = checked ? '#a78bfa' : '#94a3b8';
-    }
+    const btn = document.getElementById('btnVT'), lbl2 = document.getElementById('vtBtnLabel'), cb = document.getElementById('svcVT');
+    if (btn) { btn.style.borderColor = checked ? 'rgba(99,102,241,0.75)' : 'rgba(99,102,241,0.3)'; btn.style.background = checked ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.06)'; btn.style.color = checked ? '#a78bfa' : '#94a3b8'; }
     if (cb) cb.style.background = checked ? '#6366f1' : 'transparent';
     if (lbl2) lbl2.textContent = checked ? 'VirusTotal ON' : 'Include VirusTotal';
   }
   saveSettings();
 }
-
-// ── UI Helpers ──
-let apiOpen = false;
-
-function toggleAPI() {
-  apiOpen = !apiOpen;
-  const body = document.getElementById('apiBody');
-  const chevron = document.getElementById('apiChevron');
-  body.classList.toggle('closed', !apiOpen);
-  chevron.classList.toggle('open', apiOpen);
+function updateHashSvcToggle() {
+  HS.svc.mb    = document.getElementById('svcMB').checked;
+  HS.svc.tf    = document.getElementById('svcTF').checked;
+  HS.svc.otx   = document.getElementById('svcOTX').checked;
+  HS.svc.circl = document.getElementById('svcCIRCL').checked;
+  document.getElementById('lbl-mb').classList.toggle('active', HS.svc.mb);
+  document.getElementById('lbl-tf').classList.toggle('active', HS.svc.tf);
+  document.getElementById('lbl-otx').classList.toggle('active', HS.svc.otx);
+  document.getElementById('lbl-circl').classList.toggle('active', HS.svc.circl);
+  saveHashSettings();
 }
 
+let apiOpen = false;
+function toggleAPI() { apiOpen = !apiOpen; document.getElementById('apiBody').classList.toggle('closed', !apiOpen); document.getElementById('apiChevron').classList.toggle('open', apiOpen); }
 let isDark = true;
 function toggleTheme() {
   isDark = !isDark;
   const r = document.documentElement.style;
-  if (!isDark) {
-    r.setProperty('--bg', '#f1f5f9');
-    r.setProperty('--bg2', '#e2e8f0');
-    r.setProperty('--surface', 'rgba(0,0,0,0.03)');
-    r.setProperty('--surface-hover', 'rgba(0,0,0,0.06)');
-    r.setProperty('--border', 'rgba(0,0,0,0.1)');
-    r.setProperty('--border-bright', 'rgba(0,0,0,0.2)');
-    r.setProperty('--text', '#0f172a');
-    r.setProperty('--text-muted', '#64748b');
-    r.setProperty('--text-dim', '#94a3b8');
-    document.getElementById('themeBtn').textContent = '🌙 Dark';
-  } else {
-    r.setProperty('--bg', '#080c14');
-    r.setProperty('--bg2', '#0d1220');
-    r.setProperty('--surface', 'rgba(255,255,255,0.035)');
-    r.setProperty('--surface-hover', 'rgba(255,255,255,0.06)');
-    r.setProperty('--border', 'rgba(255,255,255,0.08)');
-    r.setProperty('--border-bright', 'rgba(255,255,255,0.15)');
-    r.setProperty('--text', '#e2e8f0');
-    r.setProperty('--text-muted', '#64748b');
-    r.setProperty('--text-dim', '#334155');
-    document.getElementById('themeBtn').textContent = '☀ Light';
-  }
+  if (!isDark) { r.setProperty('--bg','#f1f5f9'); r.setProperty('--surface','rgba(0,0,0,0.03)'); r.setProperty('--surface-hover','rgba(0,0,0,0.06)'); r.setProperty('--border','rgba(0,0,0,0.1)'); r.setProperty('--border-bright','rgba(0,0,0,0.2)'); r.setProperty('--text','#0f172a'); r.setProperty('--text-muted','#64748b'); r.setProperty('--text-dim','#94a3b8'); document.getElementById('themeBtn').textContent = '🌙 Dark'; }
+  else { r.setProperty('--bg','#080c14'); r.setProperty('--surface','rgba(255,255,255,0.035)'); r.setProperty('--surface-hover','rgba(255,255,255,0.06)'); r.setProperty('--border','rgba(255,255,255,0.08)'); r.setProperty('--border-bright','rgba(255,255,255,0.15)'); r.setProperty('--text','#e2e8f0'); r.setProperty('--text-muted','#64748b'); r.setProperty('--text-dim','#334155'); document.getElementById('themeBtn').textContent = '☀ Light'; }
 }
-
 function resetAll() {
   if (S.scanning && !confirm('Stop scan and reset?')) return;
   if (S.scanning) stopScan();
-  S.results = [];
-  hide('progressSection'); hide('statsRow'); hide('resultsCard');
-  document.getElementById('btnCSV').disabled = true;
-  document.getElementById('btnJSON').disabled = true;
+  S.results = []; hide('progressSection'); hide('statsRow'); hide('resultsCard');
+  document.getElementById('btnCSV').disabled = true; document.getElementById('btnJSON').disabled = true;
   clearIPs();
+  HS.results = []; hide('hashProgressSection'); hide('hashStatsRow'); hide('hashResultsCard');
+  document.getElementById('btnHashCSV').disabled = true; document.getElementById('btnHashJSON').disabled = true;
+  clearHashes();
 }
-
 function show(id) { const el = document.getElementById(id); if (el) { el.style.display = ''; el.classList.add('show'); } }
 function hide(id) { const el = document.getElementById(id); if (el) { el.style.display = 'none'; el.classList.remove('show'); } }
-
 function notify(type, msg) {
   const el = document.createElement('div');
   const icons = { info: 'ℹ', success: '✓', error: '✕', warn: '⚠' };
   el.className = `notif notif-${type}`;
   el.innerHTML = `<span style="font-size:0.85rem;flex-shrink:0">${icons[type]||'ℹ'}</span><span>${msg}</span>`;
   document.getElementById('notifStack').appendChild(el);
-  setTimeout(() => {
-    el.style.transition = 'opacity 0.35s, transform 0.35s';
-    el.style.opacity = '0'; el.style.transform = 'translateX(110%)';
-    setTimeout(() => el.remove(), 350);
-  }, 4000);
+  setTimeout(() => { el.style.transition = 'opacity 0.35s, transform 0.35s'; el.style.opacity = '0'; el.style.transform = 'translateX(110%)'; setTimeout(() => el.remove(), 350); }, 4000);
 }
-
 function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-// ── Init ──
+async function testProxy() {
+  const base = proxyBase();
+  notify('info', `Probing ${base || 'local proxy'}…`);
+  try {
+    const r = await fetch(`${base}/api/health`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const h = await r.json();
+    const has = new Set(h.endpoints || []);
+    const required = ['/api/mb', '/api/tf', '/api/otx', '/api/circl'];
+    const missing = required.filter(e => !has.has(e));
+    if (missing.length) {
+      notify('error', `Build ${h.build}: MISSING ${missing.join(', ')}. Redeploy server.js.`);
+    } else {
+      notify('success', `Proxy OK (build ${h.build}) — all hash endpoints present`);
+    }
+  } catch (e) {
+    notify('error', `Proxy unreachable: ${e.message}`);
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   loadSettings();
   renderKeys();
   updateIPCount();
+  updateHashCount();
   vtKM = new KeyManager(S.keys.vt);
   abuseKM = new KeyManager(S.keys.abuse);
   refreshKeyStatus();
-
-  if (IS_LOCAL) {
-    notify('success', '🟢 Proxy active — AbuseIPDB & Talos live');
-  }
+  if (IS_LOCAL) notify('success', '🟢 Proxy active');
 });
 </script>
 </body>

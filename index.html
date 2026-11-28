@@ -9,39 +9,28 @@
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --bg: #060a14; --bg2: #0a1020;
-  --surface: rgba(6, 10, 26, 0.62);
-  --surface-hover: rgba(6, 10, 26, 0.75);
-  --border: rgba(255,255,255,0.10);
-  --border-bright: rgba(120,180,255,0.45);
-  --text: #e8edf5; --text-muted: #5a7090; --text-dim: #2a3a50;
-  --blue: #3b82f6; --blue-glow: rgba(59,130,246,0.22);
-  --purple: #8b5cf6; --green: #10b981; --yellow: #f59e0b;
-  --red: #ef4444; --cyan: #06b6d4;
-  --radius: 16px; --radius-sm: 9px;
-  --shadow: 0 4px 24px rgba(0,0,0,0.5);
-  --accent-line: linear-gradient(90deg, transparent, rgba(99,179,255,0.55) 30%, rgba(167,139,250,0.55) 70%, transparent);
+  --bg: #060a14; --bg2: #0a1020; --surface: rgba(6,10,26,0.62);
+  --surface-hover: rgba(6,10,26,0.75); --border: rgba(255,255,255,0.10);
+  --border-bright: rgba(120,180,255,0.45); --text: #e8edf5; --text-muted: #5a7090;
+  --text-dim: #2a3a50; --blue: #3b82f6; --blue-glow: rgba(59,130,246,0.22);
+  --green: #10b981; --yellow: #f59e0b; --red: #ef4444;
+  --radius: 16px; --radius-sm: 9px; --shadow: 0 4px 24px rgba(0,0,0,0.5);
+  --accent-line: linear-gradient(90deg,transparent,rgba(99,179,255,0.55) 30%,rgba(167,139,250,0.55) 70%,transparent);
 }
-body { background: #030610; color: var(--text); font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; min-height: 100vh; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+body { background: #030610; color: var(--text); font-family: 'Inter','Segoe UI',system-ui,sans-serif; min-height: 100vh; overflow-x: hidden; }
 #bg { position: fixed; inset: 0; z-index: 0; background: #020509; overflow: hidden; }
-#bg::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,0.022) 1px, transparent 1px); background-size: 30px 30px; }
-#bg::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px); pointer-events: none; }
+#bg::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,0.022) 1px,transparent 1px); background-size: 30px 30px; }
 .orb { position: absolute; border-radius: 50%; filter: blur(90px); pointer-events: none; }
-.orb-1 { width: 65vw; height: 65vw; background: radial-gradient(ellipse, rgba(49,120,246,0.22) 0%, transparent 70%); top: -25%; left: -18%; animation: orbFloat1 22s ease-in-out infinite alternate; }
-.orb-2 { width: 55vw; height: 55vw; background: radial-gradient(ellipse, rgba(124,58,237,0.18) 0%, transparent 70%); bottom: -22%; right: -12%; animation: orbFloat2 28s ease-in-out infinite alternate; }
-.orb-3 { width: 38vw; height: 38vw; background: radial-gradient(ellipse, rgba(6,182,212,0.13) 0%, transparent 70%); top: 35%; right: 15%; animation: orbFloat3 19s ease-in-out infinite alternate; }
-.orb-4 { width: 28vw; height: 28vw; background: radial-gradient(ellipse, rgba(16,185,129,0.10) 0%, transparent 70%); bottom: 15%; left: 20%; animation: orbFloat4 24s ease-in-out infinite alternate; }
-@keyframes orbFloat1 { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(7vw,8vh) scale(1.18)} }
-@keyframes orbFloat2 { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(-6vw,-7vh) scale(1.12)} }
-@keyframes orbFloat3 { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(-9vw,5vh) scale(1.22)} }
-@keyframes orbFloat4 { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(6vw,-8vh) scale(1.15)} }
+.orb-1 { width: 65vw; height: 65vw; background: radial-gradient(ellipse,rgba(49,120,246,0.22),transparent 70%); top: -25%; left: -18%; }
+.orb-2 { width: 55vw; height: 55vw; background: radial-gradient(ellipse,rgba(124,58,237,0.18),transparent 70%); bottom: -22%; right: -12%; }
+.orb-3 { width: 38vw; height: 38vw; background: radial-gradient(ellipse,rgba(6,182,212,0.13),transparent 70%); top: 35%; right: 15%; }
+.orb-4 { width: 28vw; height: 28vw; background: radial-gradient(ellipse,rgba(16,185,129,0.10),transparent 70%); bottom: 15%; left: 20%; }
 .page { position: relative; z-index: 4; max-width: 1340px; margin: 0 auto; padding: 28px 24px 70px; }
-.card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); backdrop-filter: blur(32px) saturate(200%) brightness(1.05); -webkit-backdrop-filter: blur(32px) saturate(200%) brightness(1.05); box-shadow: 0 1px 0 0 rgba(255,255,255,0.07) inset, 0 12px 40px rgba(0,0,0,0.55); transition: border-color 0.3s, box-shadow 0.3s; overflow: hidden; }
-.card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--accent-line); pointer-events: none; z-index: 1; }
-.card:hover { border-color: rgba(99,179,255,0.28); box-shadow: 0 1px 0 0 rgba(255,255,255,0.09) inset, 0 16px 56px rgba(0,0,0,0.65); }
+.card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); backdrop-filter: blur(32px) saturate(200%); overflow: hidden; }
+.card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--accent-line); }
 .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; gap: 16px; flex-wrap: wrap; }
 .header-brand { display: flex; flex-direction: column; gap: 6px; }
-.logo { font-size: clamp(1.7rem, 4vw, 2.5rem); font-weight: 900; letter-spacing: -0.045em; background: linear-gradient(135deg, #67e8f9 0%, #818cf8 38%, #c084fc 62%, #34d399 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; line-height: 1.05; filter: drop-shadow(0 0 28px rgba(129,140,248,0.5)); }
+.logo { font-size: clamp(1.7rem,4vw,2.5rem); font-weight: 900; letter-spacing: -0.045em; background: linear-gradient(135deg,#67e8f9,#818cf8 38%,#c084fc 62%,#34d399); -webkit-background-clip: text; -webkit-text-fill-color: transparent; line-height: 1.05; }
 .logo-sub { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .service-tag { font-size: 0.62rem; font-weight: 700; padding: 3px 9px; border-radius: 20px; letter-spacing: 0.07em; text-transform: uppercase; }
 .tag-vt    { background: rgba(16,185,129,0.14); color: #4ade80; border: 1px solid rgba(74,222,128,0.3); }
@@ -51,34 +40,30 @@ body { background: #030610; color: var(--text); font-family: 'Inter', 'Segoe UI'
 .tag-tf    { background: rgba(217,70,239,0.14); color: #e879f9; border: 1px solid rgba(232,121,249,0.3); }
 .tag-otx   { background: rgba(167,139,250,0.14); color: #c4b5fd; border: 1px solid rgba(196,181,253,0.3); }
 .tag-circl { background: rgba(6,182,212,0.14); color: #67e8f9; border: 1px solid rgba(103,232,249,0.3); }
+.tag-ha    { background: rgba(245,158,11,0.14); color: #fbbf24; border: 1px solid rgba(251,191,36,0.3); }
+.tag-ms    { background: rgba(20,184,166,0.14); color: #5eead4; border: 1px solid rgba(94,234,212,0.3); }
 .header-actions { display: flex; gap: 8px; align-items: center; padding-top: 4px; }
 .mode-tabs { display: flex; gap: 4px; margin-bottom: 20px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); border-radius: 12px; padding: 5px; width: fit-content; }
-.mode-tab { padding: 9px 20px; border-radius: 8px; font-size: 0.82rem; font-weight: 700; cursor: pointer; color: var(--text-muted); transition: all 0.2s; user-select: none; display: flex; align-items: center; gap: 6px; }
-.mode-tab:hover { color: var(--text); }
-.mode-tab.active { background: linear-gradient(135deg, #1d4ed8, #7c3aed); color: white; box-shadow: 0 0 20px rgba(79,70,229,0.4); }
-.btn { display: inline-flex; align-items: center; gap: 6px; border: none; border-radius: var(--radius-sm); font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: all 0.18s; white-space: nowrap; padding: 0.5rem 1rem; position: relative; }
-.btn-primary { background: linear-gradient(135deg, #1d4ed8 0%, #4f46e5 50%, #7c3aed 100%); color: white; box-shadow: 0 0 28px rgba(79,70,229,0.5), 0 2px 12px rgba(0,0,0,0.5); font-weight: 700; }
-.btn-primary:hover:not(:disabled) { transform: translateY(-2px) scale(1.02); box-shadow: 0 0 60px rgba(124,58,237,0.7), 0 8px 24px rgba(0,0,0,0.6); }
-.btn-primary:disabled { opacity: 0.3; cursor: not-allowed; }
-.btn-warning { background: linear-gradient(135deg, #f59e0b, #d97706); color: white; }
-.btn-danger  { background: linear-gradient(135deg, #ef4444, #dc2626); color: white; }
-.btn-danger:hover:not(:disabled) { transform: translateY(-1px); }
-.btn-danger:disabled { opacity: 0.35; cursor: not-allowed; }
+.mode-tab { padding: 9px 20px; border-radius: 8px; font-size: 0.82rem; font-weight: 700; cursor: pointer; color: var(--text-muted); user-select: none; }
+.mode-tab.active { background: linear-gradient(135deg,#1d4ed8,#7c3aed); color: white; }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: none; border-radius: var(--radius-sm); font-size: 0.82rem; font-weight: 600; cursor: pointer; padding: 0.5rem 1rem; white-space: nowrap; }
+.btn-primary { background: linear-gradient(135deg,#1d4ed8,#4f46e5 50%,#7c3aed); color: white; font-weight: 700; }
+.btn-warning { background: linear-gradient(135deg,#f59e0b,#d97706); color: white; }
+.btn-danger  { background: linear-gradient(135deg,#ef4444,#dc2626); color: white; }
 .btn-ghost { background: var(--surface); border: 1px solid var(--border); color: var(--text); }
-.btn-ghost:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-bright); }
-.btn-ghost:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-ghost:hover { border-color: var(--border-bright); }
+.btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .btn-sm { padding: 0.3rem 0.7rem; font-size: 0.75rem; gap: 4px; }
 .btn-xs { padding: 0.18rem 0.5rem; font-size: 0.7rem; }
-.collapsible-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; cursor: pointer; user-select: none; border-radius: var(--radius); }
-.collapsible-header:hover { background: var(--surface-hover); }
+.collapsible-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; cursor: pointer; user-select: none; }
 .collapsible-title { display: flex; align-items: center; gap: 10px; font-size: 0.875rem; font-weight: 700; }
-.collapsible-icon { width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, rgba(59,130,246,0.2), rgba(139,92,246,0.2)); border: 1px solid rgba(59,130,246,0.2); }
-.collapsible-meta { font-size: 0.72rem; color: var(--text-muted); font-weight: 500; }
+.collapsible-icon { width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg,rgba(59,130,246,0.2),rgba(139,92,246,0.2)); border: 1px solid rgba(59,130,246,0.2); }
+.collapsible-meta { font-size: 0.72rem; color: var(--text-muted); }
 .chevron-icon { width: 18px; height: 18px; color: var(--text-muted); transition: transform 0.3s; }
 .chevron-icon.open { transform: rotate(180deg); }
-.collapsible-body { overflow: hidden; transition: max-height 0.4s, opacity 0.3s; max-height: 1100px; opacity: 1; }
+.collapsible-body { overflow: hidden; max-height: 1400px; transition: max-height 0.4s, opacity 0.3s; }
 .collapsible-body.closed { max-height: 0; opacity: 0; }
-.api-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; padding: 4px 18px 16px; }
+.api-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(260px,1fr)); gap: 16px; padding: 4px 18px 16px; }
 .api-service-block { background: rgba(0,0,0,0.2); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
 .api-service-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .api-service-name { font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; gap: 7px; }
@@ -89,8 +74,8 @@ body { background: #030610; color: var(--text); font-family: 'Inter', 'Segoe UI'
 .key-status { width: 6px; height: 6px; border-radius: 50%; }
 .key-filled { background: var(--green); }
 .key-empty { background: var(--text-dim); }
-.key-input { flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 0.72rem; font-family: 'Courier New', monospace; outline: none; }
-.key-input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-glow); }
+.key-input { flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 0.72rem; font-family: 'Courier New',monospace; outline: none; }
+.key-input:focus { border-color: var(--blue); }
 .icon-btn { background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--text-muted); border-radius: 5px; padding: 4px 6px; cursor: pointer; font-size: 0.7rem; }
 .icon-btn:hover { background: var(--surface-hover); color: var(--text); }
 .icon-btn.danger:hover { color: var(--red); }
@@ -99,17 +84,15 @@ body { background: #030610; color: var(--text); font-family: 'Inter', 'Segoe UI'
 .section-title { font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .ip-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
 .ip-hint { font-size: 0.68rem; color: var(--text-dim); margin-left: auto; }
-.ip-textarea { width: 100%; background: rgba(0,0,0,0.25); border: 1px solid var(--border); color: var(--text); border-radius: 10px; padding: 12px 14px; font-size: 0.82rem; font-family: 'Courier New', monospace; resize: vertical; outline: none; min-height: 110px; line-height: 1.6; }
-.ip-textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-glow); }
-.ip-textarea::placeholder { color: var(--text-dim); font-family: 'Segoe UI', sans-serif; font-size: 0.78rem; }
+.ip-textarea { width: 100%; background: rgba(0,0,0,0.25); border: 1px solid var(--border); color: var(--text); border-radius: 10px; padding: 12px 14px; font-size: 0.82rem; font-family: 'Courier New',monospace; resize: vertical; outline: none; min-height: 110px; line-height: 1.6; }
+.ip-textarea:focus { border-color: var(--blue); }
 .controls-bar { padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .controls-divider { width: 1px; height: 28px; background: var(--border); }
 .controls-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .ctrl-label { font-size: 0.72rem; color: var(--text-muted); font-weight: 600; }
-.ctrl-select { background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 0.78rem; outline: none; cursor: pointer; }
+.ctrl-select { background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 0.78rem; outline: none; }
 .ctrl-input { background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 0.78rem; width: 80px; outline: none; text-align: center; }
 .svc-toggle { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; color: var(--text-muted); cursor: pointer; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); user-select: none; }
-.svc-toggle:hover { border-color: var(--border-bright); color: var(--text); }
 .svc-toggle input[type=checkbox] { display: none; }
 .svc-toggle.active { border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.08); color: #93c5fd; }
 .controls-right { margin-left: auto; display: flex; gap: 6px; }
@@ -118,17 +101,16 @@ body { background: #030610; color: var(--text); font-family: 'Inter', 'Segoe UI'
 .progress-meta { display: flex; justify-content: space-between; margin-bottom: 6px; }
 .progress-meta span { font-size: 0.72rem; color: var(--text-muted); }
 .progress-track { height: 8px; background: rgba(255,255,255,0.05); border-radius: 99px; overflow: hidden; }
-.progress-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #8b5cf6, #06b6d4, #3b82f6); background-size: 300% 100%; border-radius: 99px; transition: width 0.4s; animation: shimmer 2.5s linear infinite; }
-@keyframes shimmer { 0%{ background-position:100% 0 } 100%{ background-position:-200% 0 } }
-.stats-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 14px; display: none; }
+.progress-fill { height: 100%; background: linear-gradient(90deg,#3b82f6,#8b5cf6,#06b6d4,#3b82f6); background-size: 300% 100%; border-radius: 99px; transition: width 0.4s; }
+.stats-row { display: grid; grid-template-columns: repeat(5,1fr); gap: 10px; margin-bottom: 14px; display: none; }
 .stats-row.show { display: grid; }
-.stat-card { border-radius: 12px; padding: 14px 16px; border: 1px solid; text-align: center; backdrop-filter: blur(28px); }
+.stat-card { border-radius: 12px; padding: 14px 16px; border: 1px solid; text-align: center; }
 .stat-clean      { background: rgba(16,185,129,0.10); border-color: rgba(16,185,129,0.30); }
 .stat-suspicious { background: rgba(245,158,11,0.10); border-color: rgba(245,158,11,0.30); }
 .stat-malicious  { background: rgba(239,68,68,0.10);  border-color: rgba(239,68,68,0.30); }
 .stat-error      { background: rgba(100,116,139,0.09); border-color: rgba(100,116,139,0.24); }
 .stat-total      { background: rgba(99,102,241,0.10); border-color: rgba(99,102,241,0.30); }
-.stat-num { font-size: 2rem; font-weight: 900; letter-spacing: -0.04em; line-height: 1; margin-bottom: 5px; }
+.stat-num { font-size: 2rem; font-weight: 900; line-height: 1; margin-bottom: 5px; }
 .stat-clean .stat-num      { color: #4ade80; }
 .stat-suspicious .stat-num { color: #fbbf24; }
 .stat-malicious .stat-num  { color: #f87171; }
@@ -140,7 +122,6 @@ body { background: #030610; color: var(--text); font-family: 'Inter', 'Segoe UI'
 .results-toolbar { padding: 14px 18px 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); }
 .filter-tabs { display: flex; gap: 2px; background: rgba(0,0,0,0.2); border-radius: 8px; padding: 3px; }
 .filter-tab { padding: 5px 12px; border-radius: 6px; font-size: 0.72rem; font-weight: 600; cursor: pointer; color: var(--text-muted); user-select: none; }
-.filter-tab:hover { color: var(--text); }
 .filter-tab.active { background: var(--surface-hover); color: var(--text); }
 .filter-tab.active.mal { background: rgba(239,68,68,0.15); color: #f87171; }
 .filter-tab.active.sus { background: rgba(245,158,11,0.12); color: #fbbf24; }
@@ -149,17 +130,16 @@ body { background: #030610; color: var(--text); font-family: 'Inter', 'Segoe UI'
 .search-box { position: relative; flex-shrink: 0; }
 .search-box::before { content: '⌕'; position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--text-dim); pointer-events: none; }
 .search-input { background: rgba(0,0,0,0.25); border: 1px solid var(--border); color: var(--text); border-radius: 7px; padding: 6px 10px 6px 26px; font-size: 0.75rem; width: 190px; outline: none; }
-.search-input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-glow); }
 .results-right { margin-left: auto; display: flex; gap: 6px; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
-thead th { background: rgba(4, 8, 22, 0.7); color: var(--text-muted); font-weight: 700; font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.09em; padding: 11px 14px; border-bottom: 1px solid rgba(255,255,255,0.07); text-align: left; cursor: pointer; white-space: nowrap; user-select: none; }
-thead th:hover { color: var(--text); background: rgba(6,12,28,0.8); }
+thead th { background: rgba(4,8,22,0.7); color: var(--text-muted); font-weight: 700; font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.09em; padding: 11px 14px; border-bottom: 1px solid rgba(255,255,255,0.07); text-align: left; cursor: pointer; white-space: nowrap; user-select: none; }
+thead th:hover { color: var(--text); }
 tbody tr { border-bottom: 1px solid rgba(255,255,255,0.035); }
 tbody tr:nth-child(even) { background: rgba(255,255,255,0.012); }
 tbody tr:hover { background: rgba(99,130,255,0.07); }
 td { padding: 10px 14px; vertical-align: middle; }
-td.mono { font-family: 'SF Mono', 'Courier New', monospace; font-size: 0.74rem; }
+td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
 .score-wrap { display: inline-flex; align-items: center; gap: 6px; }
 .score-bar { width: 42px; height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; }
 .score-fill { height: 100%; border-radius: 2px; transition: width 0.4s; }
@@ -169,9 +149,8 @@ td.mono { font-family: 'SF Mono', 'Courier New', monospace; font-size: 0.74rem; 
 .badge-malicious { background: rgba(239,68,68,0.12); color: #f87171; border: 1px solid rgba(239,68,68,0.25); }
 .badge-error { background: rgba(100,116,139,0.1); color: var(--text-muted); border: 1px solid rgba(100,116,139,0.2); }
 .badge-pending { background: rgba(59,130,246,0.1); color: #60a5fa; border: 1px solid rgba(59,130,246,0.2); }
-.badge-scanning { background: rgba(139,92,246,0.1); color: #a78bfa; border: 1px solid rgba(139,92,246,0.2); animation: pulse-badge 1.2s ease infinite; }
+.badge-scanning { background: rgba(139,92,246,0.1); color: #a78bfa; border: 1px solid rgba(139,92,246,0.2); }
 .badge-unknown { background: rgba(148,163,184,0.1); color: #94a3b8; border: 1px solid rgba(148,163,184,0.25); }
-@keyframes pulse-badge { 0%,100%{opacity:1} 50%{opacity:0.6} }
 .link-btn { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 5px; font-size: 0.65rem; font-weight: 600; text-decoration: none; border: 1px solid var(--border); color: var(--text-muted); background: rgba(255,255,255,0.03); }
 .link-btn:hover { border-color: var(--border-bright); color: var(--text); }
 .pagination { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-top: 1px solid var(--border); flex-wrap: wrap; gap: 8px; }
@@ -180,8 +159,7 @@ td.mono { font-family: 'SF Mono', 'Courier New', monospace; font-size: 0.74rem; 
 .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid rgba(255,255,255,0.1); border-top-color: var(--blue); border-radius: 50%; animation: spin 0.7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .notif-stack { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: 340px; }
-.notif { padding: 10px 14px; border-radius: 10px; font-size: 0.78rem; font-weight: 500; pointer-events: auto; backdrop-filter: blur(12px); animation: notifIn 0.3s cubic-bezier(0.34,1.56,0.64,1); display: flex; align-items: flex-start; gap: 8px; border: 1px solid; box-shadow: var(--shadow); }
-@keyframes notifIn { from { transform: translateX(110%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+.notif { padding: 10px 14px; border-radius: 10px; font-size: 0.78rem; font-weight: 500; pointer-events: auto; display: flex; align-items: flex-start; gap: 8px; border: 1px solid; }
 .notif-info { background: rgba(30,58,95,0.95); border-color: rgba(59,130,246,0.4); color: #93c5fd; }
 .notif-success { background: rgba(6,46,35,0.95); border-color: rgba(16,185,129,0.4); color: #6ee7b7; }
 .notif-error { background: rgba(69,10,10,0.95); border-color: rgba(239,68,68,0.4); color: #fca5a5; }
@@ -213,6 +191,8 @@ td.mono { font-family: 'SF Mono', 'Courier New', monospace; font-size: 0.74rem; 
       <span class="service-tag tag-tf">ThreatFox</span>
       <span class="service-tag tag-otx">AlienVault OTX</span>
       <span class="service-tag tag-circl">CIRCL NSRL</span>
+      <span class="service-tag tag-ha">Hybrid Analysis</span>
+      <span class="service-tag tag-ms">MalShare</span>
     </div>
   </div>
   <div class="header-actions">
@@ -243,42 +223,44 @@ td.mono { font-family: 'SF Mono', 'Courier New', monospace; font-size: 0.74rem; 
       <div class="api-service-block">
         <div class="api-service-head">
           <div class="api-service-name" style="color:#34d399"><span class="dot-indicator" style="background:#34d399"></span>VirusTotal (IP only)</div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <span class="api-limit-badge">4 req/min free</span>
-            <a href="https://www.virustotal.com/gui/user/me/apikey" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a>
-          </div>
+          <div style="display:flex;gap:6px;align-items:center"><span class="api-limit-badge">4 req/min free</span><a href="https://www.virustotal.com/gui/user/me/apikey" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a></div>
         </div>
         <div id="vt-keys"></div>
       </div>
       <div class="api-service-block">
         <div class="api-service-head">
           <div class="api-service-name" style="color:#fbbf24"><span class="dot-indicator" style="background:#fbbf24"></span>AbuseIPDB</div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <span class="api-limit-badge">1K/day free</span>
-            <a href="https://www.abuseipdb.com/account/api" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a>
-          </div>
+          <div style="display:flex;gap:6px;align-items:center"><span class="api-limit-badge">1K/day free</span><a href="https://www.abuseipdb.com/account/api" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a></div>
         </div>
         <div id="abuse-keys"></div>
       </div>
       <div class="api-service-block">
         <div class="api-service-head">
           <div class="api-service-name" style="color:#fca5a5"><span class="dot-indicator" style="background:#fca5a5"></span>abuse.ch (MB + TF)</div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <span class="api-limit-badge">free</span>
-            <a href="https://auth.abuse.ch/" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a>
-          </div>
+          <div style="display:flex;gap:6px;align-items:center"><span class="api-limit-badge">free</span><a href="https://auth.abuse.ch/" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a></div>
         </div>
         <div id="mb-keys"></div>
       </div>
       <div class="api-service-block">
         <div class="api-service-head">
           <div class="api-service-name" style="color:#c4b5fd"><span class="dot-indicator" style="background:#c4b5fd"></span>AlienVault OTX</div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <span class="api-limit-badge">free</span>
-            <a href="https://otx.alienvault.com/api" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a>
-          </div>
+          <div style="display:flex;gap:6px;align-items:center"><span class="api-limit-badge">free</span><a href="https://otx.alienvault.com/api" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a></div>
         </div>
         <div id="otx-keys"></div>
+      </div>
+      <div class="api-service-block">
+        <div class="api-service-head">
+          <div class="api-service-name" style="color:#fbbf24"><span class="dot-indicator" style="background:#fbbf24"></span>Hybrid Analysis</div>
+          <div style="display:flex;gap:6px;align-items:center"><span class="api-limit-badge">free</span><a href="https://www.hybrid-analysis.com/apikeys/info" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a></div>
+        </div>
+        <div id="ha-keys"></div>
+      </div>
+      <div class="api-service-block">
+        <div class="api-service-head">
+          <div class="api-service-name" style="color:#5eead4"><span class="dot-indicator" style="background:#5eead4"></span>MalShare</div>
+          <div style="display:flex;gap:6px;align-items:center"><span class="api-limit-badge">free</span><a href="https://malshare.com/register.php" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a></div>
+        </div>
+        <div id="malshare-keys"></div>
       </div>
       <input type="hidden" id="corsProxy" value="https://ip-reputation-scanner-avl5.onrender.com">
     </div>
@@ -418,6 +400,8 @@ td.mono { font-family: 'SF Mono', 'Courier New', monospace; font-size: 0.74rem; 
       <label class="svc-toggle active" id="lbl-tf"><input type="checkbox" id="svcTF" checked onchange="updateHashSvcToggle()"> ThreatFox</label>
       <label class="svc-toggle active" id="lbl-otx"><input type="checkbox" id="svcOTX" checked onchange="updateHashSvcToggle()"> OTX</label>
       <label class="svc-toggle active" id="lbl-circl"><input type="checkbox" id="svcCIRCL" checked onchange="updateHashSvcToggle()"> CIRCL NSRL</label>
+      <label class="svc-toggle active" id="lbl-ha"><input type="checkbox" id="svcHA" checked onchange="updateHashSvcToggle()"> Hybrid Analysis</label>
+      <label class="svc-toggle active" id="lbl-ms"><input type="checkbox" id="svcMS" checked onchange="updateHashSvcToggle()"> MalShare</label>
       <div class="controls-right">
         <button class="btn btn-ghost btn-sm" onclick="exportHashCSV()" id="btnHashCSV" disabled>↓ CSV</button>
         <button class="btn btn-ghost btn-sm" onclick="exportHashJSON()" id="btnHashJSON" disabled>↓ JSON</button>
@@ -455,6 +439,7 @@ td.mono { font-family: 'SF Mono', 'Courier New', monospace; font-size: 0.74rem; 
             <th onclick="sortHashes('ti')">TI Score ⇅</th>
             <th>Sources</th>
             <th onclick="sortHashes('threat')">Family / Threat ⇅</th>
+            <th>Description</th>
             <th onclick="sortHashes('type')">File Type ⇅</th>
             <th onclick="sortHashes('size')">Size ⇅</th>
             <th onclick="sortHashes('firstSeen')">First Seen ⇅</th>
@@ -477,10 +462,9 @@ td.mono { font-family: 'SF Mono', 'Courier New', monospace; font-size: 0.74rem; 
 const IS_LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
 const S = {
-  keys: { vt: ['','','',''], abuse: ['','','',''], mb: [''], otx: [''] },
+  keys: { vt: ['','','',''], abuse: ['','','',''], mb: [''], otx: [''], malshare: [''], ha: [''] },
   corsProxy: 'https://ip-reputation-scanner-avl5.onrender.com',
-  results: [],
-  scanning: false, paused: false, stopped: false,
+  results: [], scanning: false, paused: false, stopped: false,
   concurrency: 30, vtDelay: 15000,
   svc: { vt: false, abuse: true, talos: true },
   sortKey: 'status', sortDir: 1,
@@ -493,7 +477,7 @@ const S = {
 const HS = {
   results: [], scanning: false, stopped: false,
   concurrency: 4,
-  svc: { mb: true, tf: true, otx: true, circl: true },
+  svc: { mb: true, tf: true, otx: true, circl: true, ha: true, ms: true },
   sortKey: 'status', sortDir: 1,
   filter: 'all', search: '',
   page: 0, pageSize: 100,
@@ -597,11 +581,7 @@ async function mbFetch(hash) {
   const key = (S.keys.mb?.[0] || '').trim();
   if (key) headers['x-mb-key'] = key;
   const r = await fetch(`${base}/api/mb?hash=${encodeURIComponent(hash)}`, { headers });
-  if (!r.ok) {
-    let msg = `MB HTTP ${r.status}`;
-    try { const b = await r.json(); msg = b.error || msg; } catch {}
-    throw { T: 'ERR', msg };
-  }
+  if (!r.ok) { let msg = `MB HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
   const d = await r.json();
   if (d.missing || !d.data || !d.data.length) return { missing: true };
   const x = d.data[0];
@@ -614,6 +594,7 @@ async function mbFetch(hash) {
     tags: Array.isArray(x.tags) ? x.tags : (typeof x.tags === 'string' ? x.tags.split(',').map(t => t.trim()) : []),
     delivery: x.delivery_method || null,
     reporter: x.reporter || null,
+    comment: x.comment || null,
   };
 }
 
@@ -623,11 +604,7 @@ async function tfFetch(hash) {
   const key = (S.keys.mb?.[0] || '').trim();
   if (key) headers['x-mb-key'] = key;
   const r = await fetch(`${base}/api/tf?hash=${encodeURIComponent(hash)}`, { headers });
-  if (!r.ok) {
-    let msg = `TF HTTP ${r.status}`;
-    try { const b = await r.json(); msg = b.error || msg; } catch {}
-    throw { T: 'ERR', msg };
-  }
+  if (!r.ok) { let msg = `TF HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
   const d = await r.json();
   if (d.missing || !Array.isArray(d.data) || !d.data.length) return { ioc_count: 0, missing: true };
   const families = [...new Set(d.data.map(x => x.malware_printable || x.malware).filter(Boolean))];
@@ -654,11 +631,7 @@ async function otxFetch(hash) {
   const key = (S.keys.otx?.[0] || '').trim();
   if (key) headers['x-otx-key'] = key;
   const r = await fetch(`${base}/api/otx?hash=${encodeURIComponent(hash)}`, { headers });
-  if (!r.ok) {
-    let msg = `OTX HTTP ${r.status}`;
-    try { const b = await r.json(); msg = b.error || msg; } catch {}
-    throw { T: 'ERR', msg };
-  }
+  if (!r.ok) { let msg = `OTX HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
   const d = await r.json();
   if (d.missing) return { pulse_count: 0, missing: true };
   const pi = d.pulse_info || {};
@@ -668,6 +641,7 @@ async function otxFetch(hash) {
   const tags = [...new Set(pulses.flatMap(p => p.tags || []))];
   return {
     pulse_count: pi.count || 0,
+    pulseNames: pulses.map(p => p.name).filter(Boolean).slice(0, 5),
     adversaries,
     malwareFamilies: malwares,
     tags: tags.slice(0, 10),
@@ -679,20 +653,160 @@ async function otxFetch(hash) {
 async function circlFetch(hash) {
   const base = proxyBase();
   const r = await fetch(`${base}/api/circl?hash=${encodeURIComponent(hash)}`);
-  if (!r.ok) {
-    let msg = `CIRCL HTTP ${r.status}`;
-    try { const b = await r.json(); msg = b.error || msg; } catch {}
-    throw { T: 'ERR', msg };
-  }
+  if (!r.ok) { let msg = `CIRCL HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
   const d = await r.json();
   if (d.known_good === false) return { known_good: false, missing: true };
+  const pc = d.ProductCode || {};
   return {
     known_good: true,
-    product: d.ProductCode || null,
+    productName: (typeof pc === 'object' ? pc.ProductName : null) || null,
+    productVersion: (typeof pc === 'object' ? pc.ProductVersion : null) || null,
+    applicationType: (typeof pc === 'object' ? pc.ApplicationType : null) || null,
+    mfgCode: (typeof pc === 'object' ? pc.MfgCode : null) || null,
+    packageName: d.PackageName || null,
     fileName: d.FileName || null,
-    opSystem: d.OpSystemCode || null,
+    opSystem: d.OpSystemCode?.OpSystemName || null,
     source: d.source || 'NSRL',
   };
+}
+
+async function malshareFetch(hash) {
+  const base = proxyBase();
+  const headers = {};
+  const key = (S.keys.malshare?.[0] || '').trim();
+  if (key) headers['x-malshare-key'] = key;
+  const r = await fetch(`${base}/api/malshare?hash=${encodeURIComponent(hash)}`, { headers });
+  if (!r.ok) { let msg = `MalShare HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
+  const d = await r.json();
+  if (d.missing) return { missing: true };
+  return {
+    fileName: d.name || null,
+    fileType: d.F_TYPE || null,
+    size: d.size ? parseInt(d.size, 10) : null,
+    sources: d.sources || null,
+    firstSeen: toUnixSeconds(d.first_seen),
+    lastSeen: toUnixSeconds(d.last_seen),
+  };
+}
+
+async function haFetch(hash) {
+  const base = proxyBase();
+  const headers = {};
+  const key = (S.keys.ha?.[0] || '').trim();
+  if (key) headers['x-ha-key'] = key;
+  const r = await fetch(`${base}/api/ha?hash=${encodeURIComponent(hash)}`, { headers });
+  if (!r.ok) { let msg = `HA HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
+  const d = await r.json();
+  if (d.missing) return { missing: true };
+  return {
+    verdict: d.verdict || d.classification || null,
+    vxFamily: d.vx_family || null,
+    type: d.type || null,
+    threatScore: d.threat_score ?? null,
+    avDetect: d.av_detect ?? null,
+    analysisDate: d.analysis_start_time || null,
+    tags: d.tags || [],
+  };
+}
+
+// ── Description builder ──
+const PRODUCT_HINTS = [
+  [/nordvpn/i, 'NordVPN client/installer'],
+  [/expressvpn/i, 'ExpressVPN client/installer'],
+  [/surfshark/i, 'Surfshark VPN client/installer'],
+  [/cyberghost/i, 'CyberGhost VPN client/installer'],
+  [/chrome/i, 'Google Chrome browser'],
+  [/firefox/i, 'Mozilla Firefox browser'],
+  [/edge/i, 'Microsoft Edge browser'],
+  [/7z/i, '7-Zip archiver'],
+  [/winrar/i, 'WinRAR archiver'],
+  [/vlc/i, 'VLC media player'],
+  [/office/i, 'Microsoft Office component'],
+  [/python/i, 'Python interpreter'],
+  [/java/i, 'Java runtime'],
+  [/node/i, 'Node.js runtime'],
+];
+
+function productHintFromName(name) {
+  if (!name) return null;
+  for (const [re, hint] of PRODUCT_HINTS) if (re.test(name)) return hint;
+  return null;
+}
+
+function buildDescription(r) {
+  const parts = [];
+  const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {}, ms = r.malshare || {}, ha = r.ha || {};
+  const status = r.status;
+
+  // 1. NSRL known-good — most authoritative identity
+  if (circl.known_good) {
+    const name = circl.productName || circl.packageName || circl.fileName || 'known software';
+    let d = 'Known-good software';
+    if (circl.productName) d += `: ${circl.productName}`;
+    if (circl.productVersion) d += ` ${circl.productVersion}`;
+    if (circl.applicationType) d += ` (${circl.applicationType})`;
+    if (circl.packageName) d += ` — package: ${circl.packageName}`;
+    if (circl.fileName && circl.fileName !== name) d += ` — file: ${circl.fileName}`;
+    parts.push(d);
+  }
+
+  // 2. MalwareBazaar — family + original filename + delivery
+  if (mb && !mb.err && !mb.missing && (mb.family || mb.fileName)) {
+    let d = 'Malware';
+    if (mb.family) d += `: ${mb.family}`;
+    if (mb.fileName) d += ` — original name: ${mb.fileName}`;
+    if (mb.delivery) d += ` — delivery: ${mb.delivery}`;
+    if (mb.tags && mb.tags.length) d += ` — tags: ${mb.tags.slice(0,4).join(', ')}`;
+    parts.push(d);
+  }
+
+  // 3. Hybrid Analysis — verdict + family + file type
+  if (ha && !ha.err && !ha.missing) {
+    let d = 'HA';
+    if (ha.verdict) d += `: ${ha.verdict}`;
+    if (ha.vxFamily) d += ` — family: ${ha.vxFamily}`;
+    if (ha.type) d += ` — type: ${ha.type}`;
+    if (ha.threatScore != null) d += ` — threat score: ${ha.threatScore}`;
+    if (ha.avDetect != null) d += ` — AV detect: ${ha.avDetect}%`;
+    parts.push(d);
+  }
+
+  // 4. ThreatFox — threat type + malware family
+  if (tf && !tf.err && !tf.missing && tf.ioc_count > 0) {
+    let d = 'ThreatFox IOC';
+    if (tf.family) d += `: ${tf.family}`;
+    if (tf.threatTypes && tf.threatTypes.length) d += ` (${tf.threatTypes.join(', ')})`;
+    if (tf.confidence) d += ` — confidence: ${tf.confidence}%`;
+    parts.push(d);
+  }
+
+  // 5. MalShare — file type description + filename
+  if (ms && !ms.err && !ms.missing) {
+    let d = 'MalShare';
+    if (ms.fileName) d += `: ${ms.fileName}`;
+    if (ms.fileType) d += ` (${ms.fileType})`;
+    if (ms.size) d += ` — ${fmtSize(ms.size)}`;
+    parts.push(d);
+  }
+
+  // 6. Product hint from filename (e.g., nordvpn-setup.exe → NordVPN client)
+  const nameForHint = (mb.fileName) || (ms.fileName) || (circl.fileName) || null;
+  const hint = productHintFromName(nameForHint);
+  if (hint && !circl.known_good) parts.push(`File-name hint: ${hint}`);
+
+  // 7. OTX — pulse names (campaign context)
+  if (otx && !otx.err && !otx.missing && otx.pulse_count > 0) {
+    const names = (otx.pulseNames || []).slice(0,2).join('; ');
+    if (names) parts.push(`OTX campaign: ${names}`);
+  }
+
+  if (!parts.length) return null;
+
+  // Malicious action line
+  if (status === 'malicious') parts.push('⚠ Treat as malicious — isolate/quarantine.');
+  else if (status === 'suspicious') parts.push('⚠ Suspicious — investigate before executing.');
+
+  return parts.join(' · ');
 }
 
 function talosRepColor(rep) {
@@ -706,25 +820,8 @@ async function talosFetch(target) {
   if (!isIP(target)) return { rep: null, talosLink, gnLink, src: null };
   const base = proxyBase();
   if (IS_LOCAL || base) {
-    try {
-      const r = await fetch(`${base}/api/talos?ip=${encodeURIComponent(target)}`);
-      if (r.ok) { const d = await r.json(); if (d.threat_level) { const rep = d.threat_level; return { rep, color: talosRepColor(rep), talosLink, gnLink, src: 'talos' }; } }
-    } catch {}
-    try {
-      const r = await fetch(`${base}/api/greynoise?ip=${encodeURIComponent(target)}`);
-      if (r.ok) {
-        const d = await r.json();
-        if (d.message === 'Success' || d.classification) {
-          let rep, color;
-          if (d.riot) { rep = 'Trusted'; color = 'green'; }
-          else if (d.classification === 'benign') { rep = 'Benign'; color = 'green'; }
-          else if (d.classification === 'malicious') { rep = 'Malicious'; color = 'red'; }
-          else if (d.noise) { rep = 'Scanner'; color = 'yellow'; }
-          else { rep = 'Unknown'; color = 'muted'; }
-          return { rep, color, noise: d.noise, riot: d.riot, gnLink, talosLink, src: 'gn' };
-        }
-      }
-    } catch {}
+    try { const r = await fetch(`${base}/api/talos?ip=${encodeURIComponent(target)}`); if (r.ok) { const d = await r.json(); if (d.threat_level) { const rep = d.threat_level; return { rep, color: talosRepColor(rep), talosLink, gnLink, src: 'talos' }; } } } catch {}
+    try { const r = await fetch(`${base}/api/greynoise?ip=${encodeURIComponent(target)}`); if (r.ok) { const d = await r.json(); if (d.message === 'Success' || d.classification) { let rep, color; if (d.riot) { rep = 'Trusted'; color = 'green'; } else if (d.classification === 'benign') { rep = 'Benign'; color = 'green'; } else if (d.classification === 'malicious') { rep = 'Malicious'; color = 'red'; } else if (d.noise) { rep = 'Scanner'; color = 'yellow'; } else { rep = 'Unknown'; color = 'muted'; } return { rep, color, noise: d.noise, riot: d.riot, gnLink, talosLink, src: 'gn' }; } } } catch {}
   }
   return { rep: null, talosLink, gnLink, src: null };
 }
@@ -984,6 +1081,8 @@ function renderKeys() {
   buildKeys('abuse-keys', 'abuse', 4);
   buildKeys('mb-keys', 'mb', 1);
   buildKeys('otx-keys', 'otx', 1);
+  buildKeys('ha-keys', 'ha', 1);
+  buildKeys('malshare-keys', 'malshare', 1);
   refreshKeyStatus();
 }
 function buildKeys(id, svc, count) {
@@ -1009,9 +1108,9 @@ function clearKey(svc, i) { S.keys[svc][i] = ''; const el = document.getElementB
 function toggleVis(svc, i) { const el = document.getElementById(`k-${svc}-${i}`); if (el) el.type = el.type === 'password' ? 'text' : 'password'; }
 function toggleAllKeys() {
   S.showKeys = !S.showKeys;
-  [['vt',4],['abuse',4],['mb',1],['otx',1]].forEach(([svc, n]) => { for (let i = 0; i < n; i++) { const el = document.getElementById(`k-${svc}-${i}`); if (el) el.type = S.showKeys ? 'text' : 'password'; } });
+  [['vt',4],['abuse',4],['mb',1],['otx',1],['ha',1],['malshare',1]].forEach(([svc, n]) => { for (let i = 0; i < n; i++) { const el = document.getElementById(`k-${svc}-${i}`); if (el) el.type = S.showKeys ? 'text' : 'password'; } });
 }
-function clearApiKeys() { if (!confirm('Clear all API keys?')) return; S.keys = { vt: ['','','',''], abuse: ['','','',''], mb: [''], otx: [''] }; renderKeys(); saveSettings(); }
+function clearApiKeys() { if (!confirm('Clear all API keys?')) return; S.keys = { vt: ['','','',''], abuse: ['','','',''], mb: [''], otx: [''], malshare: [''], ha: [''] }; renderKeys(); saveSettings(); }
 
 // ── CSV IP ──
 let csvRows = null;
@@ -1066,52 +1165,35 @@ function updateMinAbuse() { const v = parseInt(document.getElementById('minAbuse
 // ═══ HASH SCAN ═══
 function calcTIScore(res) {
   const mb = res.mb || {}, tf = res.tf || {}, otx = res.otx || {}, circl = res.circl || {};
-
-  if (circl.known_good) {
-    return { score: 2, label: 'clean', parts: { mb: 0, tf: 0, otx: 0, nsrl: 100 }, override: 'NSRL known-good' };
-  }
-
+  if (circl.known_good) return { score: 2, label: 'clean', parts: { mb: 0, tf: 0, otx: 0, nsrl: 100 }, override: 'NSRL known-good' };
   const mbHit  = mb && !mb.err && !mb.missing && mb.family;
   const tfHit  = tf && !tf.err && !tf.missing && tf.ioc_count > 0;
   const otxHit = otx && !otx.err && !otx.missing && otx.pulse_count > 0;
-
   if (!mbHit && !tfHit && !otxHit) return null;
-
   const mbScore  = mbHit ? 100 : 0;
   const tfScore  = tfHit ? Math.min(50 + tf.ioc_count * 10, 100) : 0;
   const otxScore = otxHit ? Math.min(otx.pulse_count * 10, 90) : 0;
-
   let score = 0.40 * mbScore + 0.30 * tfScore + 0.30 * otxScore;
-  if (mbHit)                      score = Math.max(score, 75);
-  if (tfHit)                      score = Math.max(score, 60);
+  if (mbHit) score = Math.max(score, 75);
+  if (tfHit) score = Math.max(score, 60);
   if (otxHit && otx.pulse_count >= 3) score = Math.max(score, 45);
   score = Math.max(0, Math.min(100, Math.round(score)));
-
   let label;
   if (score >= 80) label = 'critical';
   else if (score >= 60) label = 'high';
   else if (score >= 30) label = 'medium';
   else if (score >= 10) label = 'low';
   else label = 'clean';
-
   return { score, label, parts: { mb: mbScore, tf: tfScore, otx: otxScore } };
 }
 
 function hashStatus(res) {
   if (res.circl?.known_good) return 'clean';
-
-  const sources = [
-    HS.svc.mb && res.mb,
-    HS.svc.tf && res.tf,
-    HS.svc.otx && res.otx,
-  ].filter(Boolean);
-
+  const sources = [HS.svc.mb && res.mb, HS.svc.tf && res.tf, HS.svc.otx && res.otx, HS.svc.ha && res.ha, HS.svc.ms && res.malshare].filter(Boolean);
   const responded = sources.filter(s => !s.err);
   if (responded.length === 0) return 'error';
-
   const ti = calcTIScore(res);
   if (!ti) return 'unknown';
-
   if (ti.label === 'critical' || ti.label === 'high') return 'malicious';
   if (ti.label === 'medium' || ti.label === 'low') return 'suspicious';
   return 'clean';
@@ -1125,6 +1207,8 @@ async function scanHashRes(hash, res) {
   if (HS.svc.tf)    tasks.push(tfFetch(hash).then(v => res.tf = v).catch(e => res.tf = { err: e.msg || 'TF error' }));
   if (HS.svc.circl) tasks.push(circlFetch(hash).then(v => res.circl = v).catch(e => res.circl = { err: e.msg || 'CIRCL error' }));
   if (HS.svc.otx)   tasks.push(otxFetch(hash).then(v => res.otx = v).catch(e => res.otx = { err: e.msg || 'OTX error' }));
+  if (HS.svc.ha)    tasks.push(haFetch(hash).then(v => res.ha = v).catch(e => res.ha = { err: e.msg || 'HA error' }));
+  if (HS.svc.ms)    tasks.push(malshareFetch(hash).then(v => res.malshare = v).catch(e => res.malshare = { err: e.msg || 'MalShare error' }));
   await Promise.all(tasks);
   res.status = hashStatus(res);
   res.done = true;
@@ -1136,11 +1220,13 @@ async function startHashScan() {
   HS.svc.tf    = document.getElementById('svcTF').checked;
   HS.svc.otx   = document.getElementById('svcOTX').checked;
   HS.svc.circl = document.getElementById('svcCIRCL').checked;
+  HS.svc.ha    = document.getElementById('svcHA').checked;
+  HS.svc.ms    = document.getElementById('svcMS').checked;
   const all = parseHashes(document.getElementById('hashInput').value);
   if (!all.length) { notify('error', 'No valid hashes'); return; }
   const seen = new Set();
   const hashes = all.filter(h => seen.has(h) ? false : (seen.add(h), true));
-  HS.results = hashes.map((h, i) => ({ idx: i, hash: h, hashType: hashType(h), status: 'pending', mb: null, tf: null, otx: null, circl: null, done: false }));
+  HS.results = hashes.map((h, i) => ({ idx: i, hash: h, hashType: hashType(h), status: 'pending', mb: null, tf: null, otx: null, circl: null, ha: null, malshare: null, done: false }));
   HS.total = hashes.length; HS.processed = 0; HS.startTime = Date.now();
   HS.scanning = true; HS.stopped = false; HS.page = 0;
   document.getElementById('btnHashStart').disabled = true;
@@ -1196,10 +1282,10 @@ function getVisibleHashes() {
       case 'idx': va = a.idx; vb = b.idx; break;
       case 'ti': va = calcTIScore(a)?.score ?? -1; vb = calcTIScore(b)?.score ?? -1; break;
       case 'threat': va = (a.mb?.family || a.tf?.family || '').toLowerCase(); vb = (b.mb?.family || b.tf?.family || '').toLowerCase(); break;
-      case 'type': va = a.mb?.fileType || ''; vb = b.mb?.fileType || ''; break;
-      case 'size': va = a.mb?.fileSize ?? -1; vb = b.mb?.fileSize ?? -1; break;
+      case 'type': va = a.mb?.fileType || a.ha?.type || a.malshare?.fileType || ''; vb = b.mb?.fileType || b.ha?.type || b.malshare?.fileType || ''; break;
+      case 'size': va = a.mb?.fileSize ?? a.malshare?.size ?? -1; vb = b.mb?.fileSize ?? b.malshare?.size ?? -1; break;
       case 'firstSeen': {
-        const ts = r => { const arr = [r.mb?.firstSeen, r.tf?.firstSeen, r.otx?.firstSeen].filter(t => typeof t === 'number' && t > 0); return arr.length ? Math.min(...arr) : -1; };
+        const ts = r => { const arr = [r.mb?.firstSeen, r.tf?.firstSeen, r.otx?.firstSeen, r.malshare?.firstSeen].filter(t => typeof t === 'number' && t > 0); return arr.length ? Math.min(...arr) : -1; };
         va = ts(a); vb = ts(b); break;
       }
       case 'tags': va = ((a.mb?.tags || []).concat(a.tf?.tags || []).concat(a.otx?.tags || [])).join(',').toLowerCase(); vb = ((b.mb?.tags || []).concat(b.tf?.tags || []).concat(b.otx?.tags || [])).join(',').toLowerCase(); break;
@@ -1228,13 +1314,14 @@ function srcBadge(name, source) {
   else if (source.pulse_count > 0) extra = ` (${source.pulse_count})`;
   else if (source.family) extra = ' ✓';
   else if (source.known_good) extra = ' ✓';
+  else if (source.verdict) extra = ` ${source.verdict}`;
   return `<span style="font-size:0.62rem;color:#34d399">✓ ${name}${extra}</span>`;
 }
 
 function makeHashRow(r) {
   const tr = document.createElement('tr');
   tr.id = `hrow-${r.idx}`;
-  const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {};
+  const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {}, ms = r.malshare || {}, ha = r.ha || {};
 
   const ti = calcTIScore(r);
   let tiCell;
@@ -1255,9 +1342,11 @@ function makeHashRow(r) {
     ${srcBadge('TF', r.tf)}
     ${srcBadge('OTX', r.otx)}
     ${srcBadge('NSRL', r.circl)}
+    ${srcBadge('HA', r.ha)}
+    ${srcBadge('MS', r.malshare)}
   </div>`;
 
-  const families = [...new Set([mb.family, tf.family, ...(tf.families||[]), ...(otx.malwareFamilies||[])].filter(Boolean))];
+  const families = [...new Set([mb.family, tf.family, ...(tf.families||[]), ...(otx.malwareFamilies||[]), ha.vxFamily].filter(Boolean))];
   let threatCell = dash();
   if (families.length) {
     const c = ti && (ti.label === 'critical' || ti.label === 'high') ? '#f87171' : ti && ti.label === 'medium' ? '#fbbf24' : 'var(--text-muted)';
@@ -1266,14 +1355,21 @@ function makeHashRow(r) {
     if (families.length > 1) threatCell += `<div style="font-size:0.6rem;color:var(--text-dim);margin-top:2px">+ ${esc(families.slice(1,3).join(', '))}</div>`;
     if (actors) threatCell += `<div style="font-size:0.6rem;color:#a78bfa;margin-top:2px">🎭 ${esc(actors)}</div>`;
   } else if (circl.known_good) {
-    threatCell = `<span style="color:#34d399;font-size:0.72rem">${esc(circl.product || 'NSRL known-good')}</span>`;
+    threatCell = `<span style="color:#34d399;font-size:0.72rem">${esc(circl.productName || circl.product || 'NSRL known-good')}</span>`;
   }
 
-  const fileType = mb.fileType || (circl.fileName ? 'known-file' : null);
-  const typeCell = fileType ? `<span style="font-size:0.73rem;color:var(--text-muted)">${esc(fileType)}</span>` : dash();
-  const sizeCell = mb.fileSize ? `<span style="font-size:0.73rem;color:var(--text-muted)">${fmtSize(mb.fileSize)}</span>` : dash();
+  // ── Description column ──
+  const desc = buildDescription(r);
+  const descCell = desc
+    ? `<div style="font-size:0.7rem;color:var(--text-muted);line-height:1.4;max-width:280px">${esc(desc)}</div>`
+    : dash();
 
-  const tsList = [mb.firstSeen, tf.firstSeen, otx.firstSeen].filter(t => typeof t === 'number' && t > 0);
+  const fileType = mb.fileType || ha.type || ms.fileType || (circl.fileName ? 'known-file' : null);
+  const typeCell = fileType ? `<span style="font-size:0.73rem;color:var(--text-muted)">${esc(fileType)}</span>` : dash();
+  const size = mb.fileSize ?? ms.size ?? null;
+  const sizeCell = size ? `<span style="font-size:0.73rem;color:var(--text-muted)">${fmtSize(size)}</span>` : dash();
+
+  const tsList = [mb.firstSeen, tf.firstSeen, otx.firstSeen, ms.firstSeen].filter(t => typeof t === 'number' && t > 0);
   const firstSeen = tsList.length ? Math.min(...tsList) : null;
   const fsCell = firstSeen ? `<span style="font-size:0.7rem;color:var(--text-muted)" title="${new Date(firstSeen*1000).toISOString()}">${fmtDate(firstSeen)}</span>` : dash();
 
@@ -1296,6 +1392,8 @@ function makeHashRow(r) {
     <a href="https://threatfox.abuse.ch/browse.php?search=ioc:${r.hash}" target="_blank" class="link-btn">TF</a>
     <a href="https://otx.alienvault.com/indicator/file/${r.hash}" target="_blank" class="link-btn">OTX</a>
     <a href="https://hashlookup.circl.lu/lookup/sha256/${r.hash}" target="_blank" class="link-btn">CIRCL</a>
+    <a href="https://www.hybrid-analysis.com/search?query=${r.hash}" target="_blank" class="link-btn">HA</a>
+    <a href="https://malshare.com/sample.php?action=detail&hash=${r.hash}" target="_blank" class="link-btn">MS</a>
   </div>`;
 
   tr.innerHTML = `
@@ -1303,6 +1401,7 @@ function makeHashRow(r) {
     <td>${tiCell}</td>
     <td>${srcCell}</td>
     <td>${threatCell}</td>
+    <td>${descCell}</td>
     <td>${typeCell}</td>
     <td>${sizeCell}</td>
     <td>${fsCell}</td>
@@ -1383,21 +1482,23 @@ function loadHashSamples() {
 function copyVisibleHashes() { navigator.clipboard.writeText(getVisibleHashes().map(r => r.hash).join('\n')).then(() => notify('success', `${getVisibleHashes().length} copied`)); }
 
 function exportHashCSV() {
-  const cols = ['Hash','Type','Status','TI_Score','TI_Label','MB_Family','MB_FileName','MB_FileType','MB_FileSize','MB_FirstSeen','MB_Tags','MB_Delivery','TF_IoC_Count','TF_Family','TF_ThreatType','TF_Confidence','TF_FirstSeen','TF_Tags','TF_Reporter','OTX_PulseCount','OTX_MalwareFamilies','OTX_Adversaries','OTX_Tags','CIRCL_KnownGood','CIRCL_Product'];
+  const cols = ['Hash','Type','Status','TI_Score','TI_Label','Description','MB_Family','MB_FileName','MB_FileType','MB_FileSize','MB_FirstSeen','MB_Tags','MB_Delivery','TF_IoC_Count','TF_Family','TF_ThreatType','TF_Confidence','TF_FirstSeen','TF_Tags','TF_Reporter','OTX_PulseCount','OTX_MalwareFamilies','OTX_Adversaries','OTX_Tags','CIRCL_KnownGood','CIRCL_Product','CIRCL_Package','HA_Verdict','HA_Family','HA_Type','HA_ThreatScore','MS_FileName','MS_FileType','MS_Size'];
   const rows = HS.results.map(r => {
-    const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {};
+    const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {}, ms = r.malshare || {}, ha = r.ha || {};
     const ti = calcTIScore(r);
     return [
-      r.hash, r.hashType, r.status, ti?.score ?? '', ti?.label ?? '',
+      r.hash, r.hashType, r.status, ti?.score ?? '', ti?.label ?? '', buildDescription(r) ?? '',
       mb.family ?? '', mb.fileName ?? '', mb.fileType ?? '', mb.fileSize ?? '', mb.firstSeen ?? '', (mb.tags || []).join(';'), mb.delivery ?? '',
       tf.ioc_count ?? 0, tf.family ?? '', (tf.threatTypes || []).join(';'), tf.confidence ?? '', tf.firstSeen ?? '', (tf.tags || []).join(';'), tf.reporter ?? '',
       otx.pulse_count ?? 0, (otx.malwareFamilies || []).join(';'), (otx.adversaries || []).join(';'), (otx.tags || []).join(';'),
-      circl.known_good ? 'yes' : 'no', circl.product ?? '',
+      circl.known_good ? 'yes' : 'no', circl.productName ?? '', circl.packageName ?? '',
+      ha.verdict ?? '', ha.vxFamily ?? '', ha.type ?? '', ha.threatScore ?? '',
+      ms.fileName ?? '', ms.fileType ?? '', ms.size ?? '',
     ].map(v => `"${String(v).replace(/"/g,'""')}"`).join(',');
   });
   dl('hash-scan.csv', [cols.join(','), ...rows].join('\r\n'), 'text/csv');
 }
-function exportHashJSON() { const out = HS.results.map(r => ({ ...r, ti: calcTIScore(r) })); dl('hash-scan.json', JSON.stringify(out, null, 2), 'application/json'); }
+function exportHashJSON() { const out = HS.results.map(r => ({ ...r, description: buildDescription(r), ti: calcTIScore(r) })); dl('hash-scan.json', JSON.stringify(out, null, 2), 'application/json'); }
 
 function saveSettings() {
   S.concurrency = parseInt(document.getElementById('concurrency').value);
@@ -1420,6 +1521,8 @@ function loadSettings() {
       S.keys.abuse = (d.keys.abuse || []).slice(0,4).concat(['','','','']).slice(0,4);
       S.keys.mb = (d.keys.mb || ['']).slice(0,1);
       S.keys.otx = (d.keys.otx || ['']).slice(0,1);
+      S.keys.malshare = (d.keys.malshare || ['']).slice(0,1);
+      S.keys.ha = (d.keys.ha || ['']).slice(0,1);
     }
     if (d.concurrency) { S.concurrency = d.concurrency; document.getElementById('concurrency').value = d.concurrency; }
     if (d.vtDelay) { S.vtDelay = d.vtDelay; document.getElementById('vtDelay').value = d.vtDelay; }
@@ -1430,7 +1533,7 @@ function loadSettings() {
   try {
     const h = JSON.parse(localStorage.getItem('hashscn') || '{}');
     if (h.concurrency) { HS.concurrency = h.concurrency; document.getElementById('hashConcurrency').value = h.concurrency; }
-    if (h.svc) { HS.svc = { ...HS.svc, ...h.svc }; document.getElementById('svcMB').checked = HS.svc.mb; document.getElementById('svcTF').checked = HS.svc.tf; document.getElementById('svcOTX').checked = HS.svc.otx; document.getElementById('svcCIRCL').checked = HS.svc.circl; updateHashSvcToggle(); }
+    if (h.svc) { HS.svc = { ...HS.svc, ...h.svc }; document.getElementById('svcMB').checked = HS.svc.mb; document.getElementById('svcTF').checked = HS.svc.tf; document.getElementById('svcOTX').checked = HS.svc.otx; document.getElementById('svcCIRCL').checked = HS.svc.circl; document.getElementById('svcHA').checked = HS.svc.ha; document.getElementById('svcMS').checked = HS.svc.ms; updateHashSvcToggle(); }
   } catch {}
 }
 function updateSvcToggle(svc) {
@@ -1450,10 +1553,14 @@ function updateHashSvcToggle() {
   HS.svc.tf    = document.getElementById('svcTF').checked;
   HS.svc.otx   = document.getElementById('svcOTX').checked;
   HS.svc.circl = document.getElementById('svcCIRCL').checked;
+  HS.svc.ha    = document.getElementById('svcHA').checked;
+  HS.svc.ms    = document.getElementById('svcMS').checked;
   document.getElementById('lbl-mb').classList.toggle('active', HS.svc.mb);
   document.getElementById('lbl-tf').classList.toggle('active', HS.svc.tf);
   document.getElementById('lbl-otx').classList.toggle('active', HS.svc.otx);
   document.getElementById('lbl-circl').classList.toggle('active', HS.svc.circl);
+  document.getElementById('lbl-ha').classList.toggle('active', HS.svc.ha);
+  document.getElementById('lbl-ms').classList.toggle('active', HS.svc.ms);
   saveHashSettings();
 }
 
@@ -1496,16 +1603,11 @@ async function testProxy() {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const h = await r.json();
     const has = new Set(h.endpoints || []);
-    const required = ['/api/mb', '/api/tf', '/api/otx', '/api/circl'];
+    const required = ['/api/mb','/api/tf','/api/otx','/api/circl','/api/malshare','/api/ha'];
     const missing = required.filter(e => !has.has(e));
-    if (missing.length) {
-      notify('error', `Build ${h.build}: MISSING ${missing.join(', ')}. Redeploy server.js.`);
-    } else {
-      notify('success', `Proxy OK (build ${h.build}) — all hash endpoints present`);
-    }
-  } catch (e) {
-    notify('error', `Proxy unreachable: ${e.message}`);
-  }
+    if (missing.length) notify('error', `Build ${h.build}: MISSING ${missing.join(', ')}. Redeploy server.js.`);
+    else notify('success', `Proxy OK (build ${h.build}) — all hash endpoints present`);
+  } catch (e) { notify('error', `Proxy unreachable: ${e.message}`); }
 }
 
 document.addEventListener('DOMContentLoaded', () => {

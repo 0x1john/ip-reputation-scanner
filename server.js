@@ -7,7 +7,7 @@ const dns   = require('dns');
 const { URL } = require('url');
 
 const PORT  = process.env.PORT || 3000;
-const BUILD = 'hash-v4';
+const BUILD = 'hash-v5-description';
 
 const ALLOWED = (process.env.ALLOWED_ORIGINS || '')
   .split(',').map(s => s.trim()).filter(Boolean)
@@ -63,7 +63,7 @@ http.createServer(async (request, response) => {
     response.setHeader('Vary', 'Origin');
   }
   response.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type,x-abuse-key,x-vt-key,x-mb-key,x-otx-key');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type,x-abuse-key,x-vt-key,x-mb-key,x-otx-key,x-malshare-key,x-ha-key');
   response.setHeader('Access-Control-Expose-Headers', 'X-RateLimit-Backoff');
   if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
 
@@ -78,12 +78,11 @@ http.createServer(async (request, response) => {
     return send(200, {
       ok: true,
       build: BUILD,
-      endpoints: ['/api/vt','/api/abuseipdb','/api/greynoise','/api/talos','/api/resolve','/api/rdns','/api/mb','/api/tf','/api/otx','/api/circl','/api/health'],
+      endpoints: ['/api/vt','/api/abuseipdb','/api/greynoise','/api/talos','/api/resolve','/api/rdns','/api/mb','/api/tf','/api/otx','/api/circl','/api/malshare','/api/ha','/api/health'],
       time: new Date().toISOString(),
     });
   }
 
-  // ── Index ──
   if (u.pathname === '/' || u.pathname === '/index.html') {
     fs.readFile(path.join(__dirname, 'index.html'), (err, data) => {
       if (err) return send(404, { error: 'index.html not found' });
@@ -94,7 +93,6 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  // ── DNS forward ──
   if (u.pathname === '/api/resolve') {
     const domain = u.searchParams.get('domain');
     if (!domain) return send(400, { error: 'Missing domain' });
@@ -108,7 +106,6 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  // ── DNS reverse ──
   if (u.pathname === '/api/rdns') {
     const ip = u.searchParams.get('ip');
     if (!ip) return send(400, { error: 'Missing ip' });
@@ -122,7 +119,6 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  // ── VirusTotal IP/domain ──
   if (u.pathname === '/api/vt') {
     const target = u.searchParams.get('target');
     const key    = request.headers['x-vt-key'];
@@ -141,7 +137,6 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  // ── AbuseIPDB ──
   if (u.pathname === '/api/abuseipdb') {
     const ip  = u.searchParams.get('ip');
     const key = request.headers['x-abuse-key'];
@@ -158,7 +153,6 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  // ── GreyNoise ──
   if (u.pathname === '/api/greynoise') {
     const ip = u.searchParams.get('ip');
     if (!ip) return send(400, { error: 'Missing ip' });
@@ -174,7 +168,6 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  // ── Talos (IP only) ──
   if (u.pathname === '/api/talos') {
     const target = u.searchParams.get('ip') || u.searchParams.get('domain');
     if (!target) return send(400, { error: 'Missing ip or domain' });
@@ -200,81 +193,50 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  // ══════════════════════════════════════════════════════════════════
-  // HASH ENDPOINTS — each wraps upstream result so the frontend
-  // can distinguish "not found" from "endpoint broken".
-  // ══════════════════════════════════════════════════════════════════
+  // ═══ HASH ENDPOINTS ═══
 
-  // ── MalwareBazaar ──
   if (u.pathname === '/api/mb') {
     const hash = u.searchParams.get('hash');
     if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
     const body = `query=get_info&hash=${encodeURIComponent(hash)}`;
-    const headers = {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'Accept': 'application/json',
-      'User-Agent': 'SOCThreatScanner/1.0',
-    };
+    const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json', 'User-Agent': 'SOCThreatScanner/1.0' };
     const authKey = (request.headers['x-mb-key'] || '').trim();
     if (authKey) headers['Auth-Key'] = authKey;
     try {
       const r = await req({ hostname: 'mb-api.abuse.ch', path: '/api/v1/', method: 'POST', headers }, body);
-      // Wrap the response so 404-equivalent cases surface as 200 + missing
-      if (r.status !== 200) {
-        return send(502, { error: `MB HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
-      }
-      let j;
-      try { j = JSON.parse(r.text); } catch { return send(502, { error: 'MB bad response' }); }
+      if (r.status !== 200) return send(502, { error: `MB HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
+      let j; try { j = JSON.parse(r.text); } catch { return send(502, { error: 'MB bad response' }); }
       const qs = j.query_status || '';
-      if (qs === 'hash_not_found' || qs === 'no_results') {
-        return send(200, { missing: true, query_status: qs });
-      }
-      if (qs === 'illegal_auth_key' || qs === 'wrong_auth_key' || qs === 'missing_auth_key') {
+      if (qs === 'hash_not_found' || qs === 'no_results') return send(200, { missing: true, query_status: qs });
+      if (qs === 'illegal_auth_key' || qs === 'wrong_auth_key' || qs === 'missing_auth_key')
         return send(502, { error: 'MB requires Auth-Key — add it in API Keys panel', query_status: qs });
-      }
-      if (qs !== 'ok') {
-        return send(502, { error: `MB query_status=${qs}`, query_status: qs });
-      }
+      if (qs !== 'ok') return send(502, { error: `MB query_status=${qs}`, query_status: qs });
       send(200, j);
     } catch (e) { send(502, { error: e.message }); }
     return;
   }
 
-  // ── ThreatFox ──
   if (u.pathname === '/api/tf') {
     const hash = u.searchParams.get('hash');
     if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
     const body = JSON.stringify({ query: 'search_hash', hash });
-    const headers = {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'User-Agent': 'SOCThreatScanner/1.0',
-    };
+    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'SOCThreatScanner/1.0' };
     const authKey = (request.headers['x-mb-key'] || '').trim();
     if (authKey) headers['Auth-Key'] = authKey;
     try {
       const r = await req({ hostname: 'threatfox-api.abuse.ch', path: '/api/v1/', method: 'POST', headers }, body);
-      if (r.status !== 200) {
-        return send(502, { error: `TF HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
-      }
-      let j;
-      try { j = JSON.parse(r.text); } catch { return send(502, { error: 'TF bad response' }); }
+      if (r.status !== 200) return send(502, { error: `TF HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
+      let j; try { j = JSON.parse(r.text); } catch { return send(502, { error: 'TF bad response' }); }
       const qs = j.query_status || '';
-      if (qs === 'no_result' || qs === 'no_results') {
-        return send(200, { missing: true, ioc_count: 0, data: [], query_status: qs });
-      }
-      if (qs === 'illegal_auth_key' || qs === 'wrong_auth_key' || qs === 'missing_auth_key') {
+      if (qs === 'no_result' || qs === 'no_results') return send(200, { missing: true, ioc_count: 0, data: [], query_status: qs });
+      if (qs === 'illegal_auth_key' || qs === 'wrong_auth_key' || qs === 'missing_auth_key')
         return send(502, { error: 'TF requires Auth-Key — add MalwareBazaar key (shared for abuse.ch)', query_status: qs });
-      }
-      if (qs !== 'ok') {
-        return send(502, { error: `TF query_status=${qs}`, query_status: qs });
-      }
+      if (qs !== 'ok') return send(502, { error: `TF query_status=${qs}`, query_status: qs });
       send(200, j);
     } catch (e) { send(502, { error: e.message }); }
     return;
   }
 
-  // ── AlienVault OTX ──
   if (u.pathname === '/api/otx') {
     const hash = u.searchParams.get('hash');
     if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
@@ -289,18 +251,13 @@ http.createServer(async (request, response) => {
         headers,
       });
       if (r.status === 404) return send(200, { missing: true, pulse_count: 0, pulse_info: { count: 0, pulses: [] } });
-      if (r.status === 401 || r.status === 403) {
-        return send(502, { error: 'OTX requires free API key — add it in API Keys panel', status: r.status });
-      }
-      if (r.status !== 200) {
-        return send(502, { error: `OTX HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
-      }
+      if (r.status === 401 || r.status === 403) return send(502, { error: 'OTX requires free API key — add it in API Keys panel', status: r.status });
+      if (r.status !== 200) return send(502, { error: `OTX HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
       send(200, r.text);
     } catch (e) { send(502, { error: e.message }); }
     return;
   }
 
-  // ── CIRCL hashlookup (NSRL) ──
   if (u.pathname === '/api/circl') {
     const hash = u.searchParams.get('hash');
     if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
@@ -313,11 +270,53 @@ http.createServer(async (request, response) => {
         headers: { 'Accept': 'application/json', 'User-Agent': 'SOCThreatScanner/1.0' },
       });
       if (r.status === 404) return send(200, { known_good: false });
-      if (r.status !== 200) {
-        return send(502, { error: `CIRCL HTTP ${r.status}` });
-      }
-      // CIRCL returns a record — treat as known-good
+      if (r.status !== 200) return send(502, { error: `CIRCL HTTP ${r.status}` });
       send(200, r.text);
+    } catch (e) { send(502, { error: e.message }); }
+    return;
+  }
+
+  // ── MalShare details (optional free key) ──
+  if (u.pathname === '/api/malshare') {
+    const hash = u.searchParams.get('hash');
+    const key  = (request.headers['x-malshare-key'] || '').trim();
+    if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
+    if (!key) return send(502, { error: 'MalShare requires free API key — add it in API Keys panel' });
+    try {
+      const r = await req({
+        hostname: 'malshare.com',
+        path: `/api.php?api_key=${encodeURIComponent(key)}&action=details&hash=${encodeURIComponent(hash)}`,
+        method: 'GET',
+        headers: { 'Accept': 'application/json', 'User-Agent': 'SOCThreatScanner/1.0' },
+      });
+      if (r.status === 404) return send(200, { missing: true });
+      if (r.status !== 200) return send(502, { error: `MalShare HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
+      let j; try { j = JSON.parse(r.text); } catch { return send(502, { error: 'MalShare bad response' }); }
+      if (!j || (typeof j === 'object' && Object.keys(j).length === 0)) return send(200, { missing: true });
+      send(200, j);
+    } catch (e) { send(502, { error: e.message }); }
+    return;
+  }
+
+  // ── Hybrid Analysis search (optional free key) ──
+  if (u.pathname === '/api/ha') {
+    const hash = u.searchParams.get('hash');
+    const key  = (request.headers['x-ha-key'] || '').trim();
+    if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
+    if (!key) return send(502, { error: 'Hybrid Analysis requires free API key — add it in API Keys panel' });
+    try {
+      const r = await req({
+        hostname: 'hybrid-analysis.com',
+        path: `/api/v2/search/hash?hash=${encodeURIComponent(hash)}`,
+        method: 'GET',
+        headers: { 'api-key': key, 'Accept': 'application/json', 'User-Agent': 'Falcon Sandbox' },
+      });
+      if (r.status === 404) return send(200, { missing: true });
+      if (r.status === 401 || r.status === 403) return send(502, { error: 'HA invalid API key' });
+      if (r.status !== 200) return send(502, { error: `HA HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
+      let j; try { j = JSON.parse(r.text); } catch { return send(502, { error: 'HA bad response' }); }
+      if (!Array.isArray(j) || !j.length) return send(200, { missing: true });
+      send(200, j[0]);
     } catch (e) { send(502, { error: e.message }); }
     return;
   }

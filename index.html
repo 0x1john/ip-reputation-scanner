@@ -141,6 +141,19 @@ tbody tr:hover { background: rgba(99,130,255,0.07); }
 td { padding: 10px 14px; vertical-align: middle; }
 td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
 .score-wrap { display: inline-flex; align-items: center; gap: 6px; }
+/* VirusTotal-style detection ring */
+.det { display: flex; align-items: center; gap: 9px; min-width: 150px; }
+.det-ring { position: relative; width: 46px; height: 46px; flex-shrink: 0; }
+.det-ring svg { width: 46px; height: 46px; transform: rotate(-90deg); }
+.det-ring .trk { fill: none; stroke: rgba(148,163,184,0.18); stroke-width: 4; }
+.det-ring .arc { fill: none; stroke-width: 4; stroke-linecap: round; transition: stroke-dasharray .6s ease; }
+.det-num { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+.det-num b { font-size: 0.86rem; font-weight: 800; }
+.det-num span { font-size: 0.55rem; color: var(--text-muted); margin-top: 1px; }
+.det-meta { display: flex; flex-direction: column; gap: 2px; font-size: 0.64rem; line-height: 1.3; color: var(--text-muted); }
+.det-meta .det-head { font-weight: 700; font-size: 0.68rem; }
+.det-meta .det-label { font-family: 'SF Mono', monospace; font-size: 0.62rem; color: #f87171; }
+.det-src { font-size: 0.55rem; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
 .score-bar { width: 42px; height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; }
 .score-fill { height: 100%; border-radius: 2px; transition: width 0.4s; }
 .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 20px; font-size: 0.67rem; font-weight: 700; white-space: nowrap; }
@@ -396,6 +409,7 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
         </select>
       </div>
       <div class="controls-divider"></div>
+      <label class="svc-toggle active" id="lbl-vth" title="Uses your VirusTotal key(s) from the API Keys panel — free keys allow 4 lookups/min each"><input type="checkbox" id="svcVTH" checked onchange="updateHashSvcToggle()"> VirusTotal</label>
       <label class="svc-toggle active" id="lbl-mb"><input type="checkbox" id="svcMB" checked onchange="updateHashSvcToggle()"> MalwareBazaar</label>
       <label class="svc-toggle active" id="lbl-tf"><input type="checkbox" id="svcTF" checked onchange="updateHashSvcToggle()"> ThreatFox</label>
       <label class="svc-toggle active" id="lbl-otx"><input type="checkbox" id="svcOTX" checked onchange="updateHashSvcToggle()"> OTX</label>
@@ -436,7 +450,7 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
         <thead>
           <tr>
             <th onclick="sortHashes('idx')"># Hash ⇅</th>
-            <th onclick="sortHashes('ti')">TI Score ⇅</th>
+            <th onclick="sortHashes('ti')" title="VirusTotal-style detection: security vendors (or intel sources) that flagged the file">Detection ⇅</th>
             <th>Sources</th>
             <th onclick="sortHashes('threat')">Family / Threat ⇅</th>
             <th>Description</th>
@@ -477,7 +491,7 @@ const S = {
 const HS = {
   results: [], scanning: false, stopped: false,
   concurrency: 4,
-  svc: { mb: true, tf: true, otx: true, circl: true, ha: true, ms: true },
+  svc: { vt: true, mb: true, tf: true, otx: true, circl: true, ha: true, ms: true },
   sortKey: 'status', sortDir: 1,
   filter: 'all', search: '',
   page: 0, pageSize: 100,
@@ -562,6 +576,63 @@ async function vtFetch(target, key) {
   const st = a.last_analysis_stats || {};
   const tot = Object.values(st).reduce((s, v) => s + v, 0);
   return { mal: st.malicious || 0, sus: st.suspicious || 0, tot, rep: a.reputation ?? null, country: a.country || null, asOwner: a.as_owner || null, cats: a.categories ? Object.values(a.categories).slice(0,2).join(', ') : '' };
+}
+
+// ── VT file (hash) report — VirusTotal-style detection data ──
+function normVTFile(d) {
+  if (d.condensed) {
+    const st = d.stats || {};
+    return {
+      mal: st.malicious || 0, sus: st.suspicious || 0, undetected: st.undetected || 0, harmless: st.harmless || 0,
+      tot: (st.malicious || 0) + (st.suspicious || 0) + (st.undetected || 0) + (st.harmless || 0),
+      engines: d.detections || [], label: d.threatLabel || null, category: d.threatCategory || null, threatNames: d.threatNames || [],
+      rep: d.reputation ?? null, votes: d.votes || null, name: d.meaningfulName || (d.names || [])[0] || null, names: d.names || [],
+      type: d.typeDescription || null, typeTag: d.typeTag || null, size: d.size ?? null,
+      firstSeen: d.firstSubmission || null, lastAnalysis: d.lastAnalysis || null, submissions: d.timesSubmitted ?? null,
+      tags: d.tags || [], signer: d.signer || null,
+    };
+  }
+  // raw VT v3 shape (older proxy build)
+  const a = d.data?.attributes || {};
+  const st = a.last_analysis_stats || {};
+  const engines = Object.entries(a.last_analysis_results || {})
+    .filter(([, v]) => v && (v.category === 'malicious' || v.category === 'suspicious'))
+    .map(([k, v]) => ({ engine: v.engine_name || k, category: v.category, result: v.result || null }))
+    .sort((x, y) => (x.category === 'malicious' ? 0 : 1) - (y.category === 'malicious' ? 0 : 1));
+  const ptc = a.popular_threat_classification || {};
+  return normVTFile({
+    condensed: true, stats: st, detections: engines,
+    threatLabel: ptc.suggested_threat_label || null,
+    threatCategory: (ptc.popular_threat_category || [])[0]?.value || null,
+    threatNames: (ptc.popular_threat_name || []).map(x => x.value).slice(0, 3),
+    reputation: a.reputation ?? null, votes: a.total_votes || null,
+    meaningfulName: a.meaningful_name || null, names: (a.names || []).slice(0, 5),
+    typeDescription: a.type_description || null, typeTag: a.type_tag || null, size: a.size ?? null,
+    firstSubmission: a.first_submission_date || null, lastAnalysis: a.last_analysis_date || null,
+    timesSubmitted: a.times_submitted ?? null, tags: (a.tags || []).slice(0, 10),
+    signer: a.signature_info?.signers || null,
+  });
+}
+async function vtFileFetch(hash, key) {
+  const r = await fetch(`${proxyBase()}/api/vt?target=${encodeURIComponent(hash)}`, { headers: { 'x-vt-key': key } });
+  if (r.status === 429) { const w = parseInt(r.headers.get('X-RateLimit-Backoff') || '60') * 1000; throw { T: 'RL', key, wait: w }; }
+  if (r.status === 404) return { missing: true };
+  if (r.status === 401 || r.status === 403) throw { T: 'ERR', msg: 'VT key rejected' };
+  if (!r.ok) throw { T: 'ERR', msg: `VT HTTP ${r.status}` };
+  return normVTFile(await r.json());
+}
+async function vtHashLookup(hash) {
+  if (!vtKM || !vtKM.count()) return { err: 'No VT key', nokey: true };
+  for (let tries = 0; tries < 10 && !HS.stopped; tries++) {
+    while (!HS.stopped && !vtKM.has()) await sleep(1000);
+    if (HS.stopped) break;
+    const key = vtKM.getKey(); if (!key) continue;
+    await throttleVT(key, S.vtDelay);
+    if (HS.stopped) break;
+    try { return await vtFileFetch(hash, key); }
+    catch (e) { if (e.T === 'RL') vtKM.markLimited(key, e.wait || 60000); else return { err: e.msg || 'VT error' }; }
+  }
+  return { err: HS.stopped ? 'Stopped' : 'VT rate-limited' };
 }
 
 async function abuseFetch(ip, key) {
@@ -738,6 +809,18 @@ function buildDescription(r) {
   const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {}, ms = r.malshare || {}, ha = r.ha || {};
   const status = r.status;
 
+  // 0. VirusTotal — vendor ratio + popular threat label
+  if (vtOK(r)) {
+    const v = r.vt;
+    let d = `VirusTotal ${v.mal}/${v.tot}`;
+    if (v.label) d += ` — ${v.label}`;
+    else if (v.category) d += ` — ${v.category}`;
+    if (v.type) d += ` — ${v.type}`;
+    if (v.name) d += ` — name: ${v.name}`;
+    if (v.signer) d += ` — signed: ${String(v.signer).split(';')[0].trim()}`;
+    parts.push(d);
+  }
+
   // 1. NSRL known-good — most authoritative identity
   if (circl.known_good) {
     const name = circl.productName || circl.packageName || circl.fileName || 'known software';
@@ -790,7 +873,7 @@ function buildDescription(r) {
   }
 
   // 6. Product hint from filename (e.g., nordvpn-setup.exe → NordVPN client)
-  const nameForHint = (mb.fileName) || (ms.fileName) || (circl.fileName) || null;
+  const nameForHint = (r.vt && r.vt.name) || (mb.fileName) || (ms.fileName) || (circl.fileName) || null;
   const hint = productHintFromName(nameForHint);
   if (hint && !circl.known_good) parts.push(`File-name hint: ${hint}`);
 
@@ -1163,40 +1246,54 @@ function updateSearch() { S.search = document.getElementById('searchInput').valu
 function updateMinAbuse() { const v = parseInt(document.getElementById('minAbuseInput').value) || 0; S.minAbuse = Math.max(0, Math.min(100, v)); S.page = 0; renderAllRows(); }
 
 // ═══ HASH SCAN ═══
-function calcTIScore(res) {
-  const mb = res.mb || {}, tf = res.tf || {}, otx = res.otx || {}, circl = res.circl || {};
-  if (circl.known_good) return { score: 2, label: 'clean', parts: { mb: 0, tf: 0, otx: 0, nsrl: 100 }, override: 'NSRL known-good' };
-  const mbHit  = mb && !mb.err && !mb.missing && mb.family;
-  const tfHit  = tf && !tf.err && !tf.missing && tf.ioc_count > 0;
-  const otxHit = otx && !otx.err && !otx.missing && otx.pulse_count > 0;
-  if (!mbHit && !tfHit && !otxHit) return null;
-  const mbScore  = mbHit ? 100 : 0;
-  const tfScore  = tfHit ? Math.min(50 + tf.ioc_count * 10, 100) : 0;
-  const otxScore = otxHit ? Math.min(otx.pulse_count * 10, 90) : 0;
-  let score = 0.40 * mbScore + 0.30 * tfScore + 0.30 * otxScore;
-  if (mbHit) score = Math.max(score, 75);
-  if (tfHit) score = Math.max(score, 60);
-  if (otxHit && otx.pulse_count >= 3) score = Math.max(score, 45);
-  score = Math.max(0, Math.min(100, Math.round(score)));
-  let label;
-  if (score >= 80) label = 'critical';
-  else if (score >= 60) label = 'high';
-  else if (score >= 30) label = 'medium';
-  else if (score >= 10) label = 'low';
-  else label = 'clean';
-  return { score, label, parts: { mb: mbScore, tf: tfScore, otx: otxScore } };
+// VirusTotal-style detection: "X / Y" = engines (or intel sources) that flagged the file / those that checked it
+function vtOK(r) { const v = r.vt; return !!(v && !v.err && !v.missing && v.tot > 0); }
+function calcDetection(r) {
+  if (vtOK(r)) {
+    const v = r.vt;
+    return { src: 'vt', flagged: v.mal, sus: v.sus, total: v.tot, label: v.label, rep: v.rep, engines: v.engines,
+      ratio: v.tot ? v.mal / v.tot : 0, sortKey: 1000 + v.mal * 10 + v.sus };
+  }
+  const checks = [];
+  const ok = x => x && !x.err;
+  if (HS.svc.mb && ok(r.mb))       checks.push({ engine: 'MalwareBazaar', hit: !r.mb.missing, result: r.mb.family || (r.mb.missing ? null : 'known sample'), strong: true });
+  if (HS.svc.tf && ok(r.tf))       checks.push({ engine: 'ThreatFox', hit: (r.tf.ioc_count || 0) > 0, result: r.tf.family ? `${r.tf.family} (${r.tf.ioc_count} IOC)` : null, strong: true });
+  if (HS.svc.otx && ok(r.otx))     checks.push({ engine: 'AlienVault OTX', hit: (r.otx.pulse_count || 0) > 0, result: r.otx.pulse_count ? `${r.otx.pulse_count} pulses` : null });
+  if (HS.svc.ha && ok(r.ha)) {
+    const vd = (r.ha.verdict || '').toLowerCase();
+    checks.push({ engine: 'Hybrid Analysis', hit: !r.ha.missing && (vd.includes('malicious') || vd.includes('suspicious')), result: r.ha.verdict, strong: vd.includes('malicious') });
+  }
+  if (HS.svc.ms && ok(r.malshare)) checks.push({ engine: 'MalShare', hit: !r.malshare.missing, result: r.malshare.fileType || (r.malshare.missing ? null : 'in malware repo') });
+  if (HS.svc.circl && ok(r.circl)) checks.push({ engine: 'NSRL (CIRCL)', hit: false, good: !!r.circl.known_good, result: r.circl.known_good ? 'known-good' : null });
+  if (!checks.length) return null;
+  const hits = checks.filter(c => c.hit);
+  const label = (r.mb && r.mb.family) || (r.tf && r.tf.family) || (r.ha && r.ha.vxFamily) || ((r.otx && r.otx.malwareFamilies) || [])[0] || null;
+  return { src: 'intel', flagged: hits.length, sus: 0, total: checks.length, label, rep: null,
+    engines: hits.map(c => ({ engine: c.engine, category: c.strong ? 'malicious' : 'suspicious', result: c.result })),
+    strong: hits.some(c => c.strong), knownGood: checks.some(c => c.good),
+    ratio: hits.length / checks.length, sortKey: hits.length * 10 };
 }
 
 function hashStatus(res) {
-  if (res.circl?.known_good) return 'clean';
-  const sources = [HS.svc.mb && res.mb, HS.svc.tf && res.tf, HS.svc.otx && res.otx, HS.svc.ha && res.ha, HS.svc.ms && res.malshare].filter(Boolean);
-  const responded = sources.filter(s => !s.err);
-  if (responded.length === 0) return 'error';
-  const ti = calcTIScore(res);
-  if (!ti) return 'unknown';
-  if (ti.label === 'critical' || ti.label === 'high') return 'malicious';
-  if (ti.label === 'medium' || ti.label === 'low') return 'suspicious';
-  return 'clean';
+  const vt = res.vt;
+  const sources = [HS.svc.vt && vt, HS.svc.mb && res.mb, HS.svc.tf && res.tf, HS.svc.otx && res.otx, HS.svc.circl && res.circl, HS.svc.ha && res.ha, HS.svc.ms && res.malshare].filter(Boolean);
+  if (!sources.some(s => !s.err)) return 'error';
+  const intel = (() => { const v = res.vt; res.vt = null; const d = calcDetection(res); res.vt = v; return d; })();
+  const strongIntel = !!(intel && intel.strong);
+  const vtMal = vtOK(res) ? vt.mal : 0, vtSus = vtOK(res) ? vt.sus : 0;
+  if (vtMal >= 3 || strongIntel) return 'malicious';
+  if (res.circl?.known_good && vtMal === 0) return 'clean';
+  if (vtMal >= 1 || vtSus >= 1 || (intel && intel.flagged > 0)) return 'suspicious';
+  if (vtOK(res)) return 'clean';   // scanned by VT vendors, nothing flagged
+  return 'unknown';
+}
+
+function detColor(det) {
+  if (!det) return 'var(--text-dim)';
+  if (det.src === 'vt') return det.flagged >= 3 ? '#f87171' : (det.flagged >= 1 || det.sus >= 1) ? '#fbbf24' : '#34d399';
+  if (det.strong) return '#f87171';
+  if (det.flagged) return '#fbbf24';
+  return det.knownGood ? '#34d399' : 'var(--text-muted)';
 }
 
 async function scanHashRes(hash, res) {
@@ -1209,24 +1306,33 @@ async function scanHashRes(hash, res) {
   if (HS.svc.otx)   tasks.push(otxFetch(hash).then(v => res.otx = v).catch(e => res.otx = { err: e.msg || 'OTX error' }));
   if (HS.svc.ha)    tasks.push(haFetch(hash).then(v => res.ha = v).catch(e => res.ha = { err: e.msg || 'HA error' }));
   if (HS.svc.ms)    tasks.push(malshareFetch(hash).then(v => res.malshare = v).catch(e => res.malshare = { err: e.msg || 'MalShare error' }));
+  const vtTask = HS.svc.vt ? (res.vtPending = true, vtHashLookup(hash).then(v => res.vt = v).catch(e => res.vt = { err: e.msg || 'VT error' })) : null;
   await Promise.all(tasks);
+  if (vtTask) {
+    res.status = hashStatus(res);   // show intel results while VT (rate-limited) is pending
+    renderHashRow(res.idx);
+    await vtTask;
+    res.vtPending = false;
+  }
   res.status = hashStatus(res);
   res.done = true;
   renderHashRow(res.idx);
 }
 
 async function startHashScan() {
+  HS.svc.vt    = document.getElementById('svcVTH').checked;
   HS.svc.mb    = document.getElementById('svcMB').checked;
   HS.svc.tf    = document.getElementById('svcTF').checked;
   HS.svc.otx   = document.getElementById('svcOTX').checked;
   HS.svc.circl = document.getElementById('svcCIRCL').checked;
   HS.svc.ha    = document.getElementById('svcHA').checked;
   HS.svc.ms    = document.getElementById('svcMS').checked;
+  vtKM = new KeyManager(S.keys.vt);
   const all = parseHashes(document.getElementById('hashInput').value);
   if (!all.length) { notify('error', 'No valid hashes'); return; }
   const seen = new Set();
   const hashes = all.filter(h => seen.has(h) ? false : (seen.add(h), true));
-  HS.results = hashes.map((h, i) => ({ idx: i, hash: h, hashType: hashType(h), status: 'pending', mb: null, tf: null, otx: null, circl: null, ha: null, malshare: null, done: false }));
+  HS.results = hashes.map((h, i) => ({ idx: i, hash: h, hashType: hashType(h), status: 'pending', vt: null, mb: null, tf: null, otx: null, circl: null, ha: null, malshare: null, done: false }));
   HS.total = hashes.length; HS.processed = 0; HS.startTime = Date.now();
   HS.scanning = true; HS.stopped = false; HS.page = 0;
   document.getElementById('btnHashStart').disabled = true;
@@ -1236,6 +1342,8 @@ async function startHashScan() {
   show('hashProgressSection'); show('hashStatsRow'); show('hashResultsCard');
   renderHashRows(); refreshHashStats();
   notify('info', `Hash scan: ${hashes.length} · workers: ${HS.concurrency}`);
+  if (HS.svc.vt && !vtKM.count()) notify('error', 'No VirusTotal key — detection ratio will use the free intel sources only. Add a VT key under API Keys for vendor scores.');
+  else if (HS.svc.vt) { const per = Math.ceil(hashes.length / vtKM.count()) * (S.vtDelay / 1000); if (per > 60) notify('info', `VirusTotal: ${vtKM.count()} key(s) · ~${Math.ceil(per / 60)} min for vendor scores (free tier 4/min/key)`); }
   const queue = hashes.map((h, idx) => ({ h, idx }));
   await Promise.all(Array.from({ length: HS.concurrency }, async () => {
     while (queue.length > 0 && !HS.stopped) {
@@ -1280,12 +1388,12 @@ function getVisibleHashes() {
     let va, vb;
     switch (HS.sortKey) {
       case 'idx': va = a.idx; vb = b.idx; break;
-      case 'ti': va = calcTIScore(a)?.score ?? -1; vb = calcTIScore(b)?.score ?? -1; break;
-      case 'threat': va = (a.mb?.family || a.tf?.family || '').toLowerCase(); vb = (b.mb?.family || b.tf?.family || '').toLowerCase(); break;
-      case 'type': va = a.mb?.fileType || a.ha?.type || a.malshare?.fileType || ''; vb = b.mb?.fileType || b.ha?.type || b.malshare?.fileType || ''; break;
-      case 'size': va = a.mb?.fileSize ?? a.malshare?.size ?? -1; vb = b.mb?.fileSize ?? b.malshare?.size ?? -1; break;
+      case 'ti': va = calcDetection(a)?.sortKey ?? -1; vb = calcDetection(b)?.sortKey ?? -1; break;
+      case 'threat': va = (a.vt?.label || a.mb?.family || a.tf?.family || '').toLowerCase(); vb = (b.vt?.label || b.mb?.family || b.tf?.family || '').toLowerCase(); break;
+      case 'type': va = a.vt?.type || a.mb?.fileType || a.ha?.type || a.malshare?.fileType || ''; vb = b.vt?.type || b.mb?.fileType || b.ha?.type || b.malshare?.fileType || ''; break;
+      case 'size': va = a.vt?.size ?? a.mb?.fileSize ?? a.malshare?.size ?? -1; vb = b.vt?.size ?? b.mb?.fileSize ?? b.malshare?.size ?? -1; break;
       case 'firstSeen': {
-        const ts = r => { const arr = [r.mb?.firstSeen, r.tf?.firstSeen, r.otx?.firstSeen, r.malshare?.firstSeen].filter(t => typeof t === 'number' && t > 0); return arr.length ? Math.min(...arr) : -1; };
+        const ts = r => { const arr = [r.vt?.firstSeen, r.mb?.firstSeen, r.tf?.firstSeen, r.otx?.firstSeen, r.malshare?.firstSeen].filter(t => typeof t === 'number' && t > 0); return arr.length ? Math.min(...arr) : -1; };
         va = ts(a); vb = ts(b); break;
       }
       case 'tags': va = ((a.mb?.tags || []).concat(a.tf?.tags || []).concat(a.otx?.tags || [])).join(',').toLowerCase(); vb = ((b.mb?.tags || []).concat(b.tf?.tags || []).concat(b.otx?.tags || [])).join(',').toLowerCase(); break;
@@ -1307,10 +1415,12 @@ function fmtDate(sec) { if (!sec) return '—'; return new Date(sec * 1000).toIS
 
 function srcBadge(name, source) {
   if (!source) return `<span style="font-size:0.62rem;color:#4b5563">· ${name}</span>`;
+  if (source.nokey) return `<span style="font-size:0.62rem;color:#6b7280;cursor:help" title="Add a VirusTotal key in API Keys">· ${name} (no key)</span>`;
   if (source.err) return `<span style="font-size:0.62rem;color:#ef4444;cursor:help" title="${esc(source.err)}">! ${name}</span>`;
   if (source.missing) return `<span style="font-size:0.62rem;color:#6b7280" title="not found">· ${name}</span>`;
   let extra = '';
-  if (source.ioc_count > 0) extra = ` (${source.ioc_count})`;
+  if (source.tot > 0) extra = ` ${source.mal}/${source.tot}`;
+  else if (source.ioc_count > 0) extra = ` (${source.ioc_count})`;
   else if (source.pulse_count > 0) extra = ` (${source.pulse_count})`;
   else if (source.family) extra = ' ✓';
   else if (source.known_good) extra = ' ✓';
@@ -1323,21 +1433,39 @@ function makeHashRow(r) {
   tr.id = `hrow-${r.idx}`;
   const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {}, ms = r.malshare || {}, ha = r.ha || {};
 
-  const ti = calcTIScore(r);
+  const det = calcDetection(r);
+  const dc = detColor(det);
   let tiCell;
-  if (r.status === 'scanning') tiCell = `<span class="spinner"></span>`;
-  else if (!ti) tiCell = dash();
+  if (r.status === 'scanning' && !det) tiCell = `<span class="spinner"></span>`;
+  else if (!det) tiCell = dash();
   else {
-    const cmap = { clean: '#34d399', low: '#60a5fa', medium: '#fbbf24', high: '#fb923c', critical: '#f87171' };
-    const c = cmap[ti.label];
-    const tip = ti.override ? `Override: ${ti.override}` : `MB ${ti.parts.mb} · TF ${ti.parts.tf} · OTX ${ti.parts.otx}`;
-    tiCell = `<div class="score-wrap" title="TI ${ti.score}/100 — ${tip}">
-      <span style="color:${c};font-weight:800;font-size:0.85rem">${ti.score}</span>
-      <div class="score-bar"><div class="score-fill" style="width:${ti.score}%;background:${c}"></div></div>
+    const R = 19, C = 2 * Math.PI * R;
+    const frac = det.total ? Math.max(det.flagged / det.total, det.flagged ? 0.04 : 0) : 0;
+    const arc = det.flagged ? `<circle class="arc" cx="23" cy="23" r="${R}" stroke="${dc}" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}"/>` : '';
+    const eng = det.engines || [];
+    const tipLines = det.src === 'vt'
+      ? [`${det.flagged}/${det.total} security vendors flagged this file as malicious` + (det.sus ? ` (+${det.sus} suspicious)` : ''),
+         ...eng.slice(0, 25).map(e => `${e.category === 'malicious' ? '✕' : '⚠'} ${e.engine}: ${e.result || e.category}`),
+         eng.length > 25 ? `… +${eng.length - 25} more` : '']
+      : [`${det.flagged}/${det.total} threat-intel sources flagged this file` + (HS.svc.vt ? ' (no VirusTotal result)' : ''),
+         ...eng.map(e => `${e.category === 'malicious' ? '✕' : '⚠'} ${e.engine}${e.result ? ': ' + e.result : ''}`)];
+    const head = det.src === 'vt'
+      ? (det.flagged ? `${det.flagged} vendor${det.flagged > 1 ? 's' : ''} flagged` : (det.sus ? `${det.sus} suspicious` : 'No vendor flagged'))
+      : (det.flagged ? `${det.flagged} source${det.flagged > 1 ? 's' : ''} flagged` : (det.knownGood ? 'Known-good (NSRL)' : 'Not flagged'));
+    const meta = [];
+    meta.push(`<span class="det-head" style="color:${dc}">${head}</span>`);
+    if (det.label) meta.push(`<span class="det-label">${esc(det.label)}</span>`);
+    if (det.src === 'vt' && det.rep != null) meta.push(`<span>Community: <b style="color:${det.rep < 0 ? '#f87171' : det.rep > 0 ? '#34d399' : 'var(--text-muted)'}">${det.rep > 0 ? '+' : ''}${det.rep}</b></span>`);
+    meta.push(`<span class="det-src">${det.src === 'vt' ? 'VirusTotal' : 'Intel sources'}${r.vtPending ? ' · VT <span class="spinner" style="width:8px;height:8px;border-width:1.5px;vertical-align:middle"></span>' : ''}</span>`);
+    tiCell = `<div class="det" title="${esc(tipLines.filter(Boolean).join('\n'))}">
+      <div class="det-ring"><svg viewBox="0 0 46 46"><circle class="trk" cx="23" cy="23" r="${R}"/>${arc}</svg>
+        <div class="det-num"><b style="color:${dc}">${det.flagged}</b><span>/ ${det.total}</span></div></div>
+      <div class="det-meta">${meta.join('')}</div>
     </div>`;
   }
 
   const srcCell = `<div style="display:flex;flex-direction:column;gap:1px;line-height:1.35">
+    ${HS.svc.vt || r.vt ? srcBadge('VT', r.vt) : ''}
     ${srcBadge('MB', r.mb)}
     ${srcBadge('TF', r.tf)}
     ${srcBadge('OTX', r.otx)}
@@ -1346,10 +1474,11 @@ function makeHashRow(r) {
     ${srcBadge('MS', r.malshare)}
   </div>`;
 
-  const families = [...new Set([mb.family, tf.family, ...(tf.families||[]), ...(otx.malwareFamilies||[]), ha.vxFamily].filter(Boolean))];
+  const vt = vtOK(r) ? r.vt : {};
+  const families = [...new Set([vt.label, mb.family, tf.family, ...(tf.families||[]), ...(otx.malwareFamilies||[]), ha.vxFamily].filter(Boolean))];
   let threatCell = dash();
   if (families.length) {
-    const c = ti && (ti.label === 'critical' || ti.label === 'high') ? '#f87171' : ti && ti.label === 'medium' ? '#fbbf24' : 'var(--text-muted)';
+    const c = r.status === 'malicious' ? '#f87171' : r.status === 'suspicious' ? '#fbbf24' : 'var(--text-muted)';
     const actors = (otx.adversaries || []).slice(0,2).join(', ');
     threatCell = `<span style="color:${c};font-weight:600;font-size:0.73rem">${esc(families[0])}</span>`;
     if (families.length > 1) threatCell += `<div style="font-size:0.6rem;color:var(--text-dim);margin-top:2px">+ ${esc(families.slice(1,3).join(', '))}</div>`;
@@ -1364,16 +1493,18 @@ function makeHashRow(r) {
     ? `<div style="font-size:0.7rem;color:var(--text-muted);line-height:1.4;max-width:280px">${esc(desc)}</div>`
     : dash();
 
-  const fileType = mb.fileType || ha.type || ms.fileType || (circl.fileName ? 'known-file' : null);
+  const fileType = vt.type || mb.fileType || ha.type || ms.fileType || (circl.fileName ? 'known-file' : null);
   const typeCell = fileType ? `<span style="font-size:0.73rem;color:var(--text-muted)">${esc(fileType)}</span>` : dash();
-  const size = mb.fileSize ?? ms.size ?? null;
+  const size = vt.size ?? mb.fileSize ?? ms.size ?? null;
   const sizeCell = size ? `<span style="font-size:0.73rem;color:var(--text-muted)">${fmtSize(size)}</span>` : dash();
 
-  const tsList = [mb.firstSeen, tf.firstSeen, otx.firstSeen, ms.firstSeen].filter(t => typeof t === 'number' && t > 0);
+  const tsList = [vt.firstSeen, mb.firstSeen, tf.firstSeen, otx.firstSeen, ms.firstSeen].filter(t => typeof t === 'number' && t > 0);
   const firstSeen = tsList.length ? Math.min(...tsList) : null;
   const fsCell = firstSeen ? `<span style="font-size:0.7rem;color:var(--text-muted)" title="${new Date(firstSeen*1000).toISOString()}">${fmtDate(firstSeen)}</span>` : dash();
 
   const parts = [];
+  if (vt.name) parts.push(`<span style="font-size:0.63rem;color:var(--text-muted)" title="${esc((vt.names || []).join('\n'))}">📄 ${esc(vt.name)}</span>`);
+  if (vt.tags && vt.tags.length) parts.push(`<span style="font-size:0.63rem;color:var(--text-dim)">VT: ${esc(vt.tags.slice(0,3).join(', '))}</span>`);
   if (mb.tags && mb.tags.length) parts.push(`<span style="font-size:0.63rem;color:var(--text-dim)">MB: ${esc(mb.tags.slice(0,3).join(', '))}</span>`);
   if (tf.tags && tf.tags.length) parts.push(`<span style="font-size:0.63rem;color:var(--text-dim)">TF: ${esc(tf.tags.slice(0,3).join(', '))}</span>`);
   if (otx.tags && otx.tags.length) parts.push(`<span style="font-size:0.63rem;color:var(--text-dim)">OTX: ${esc(otx.tags.slice(0,3).join(', '))}</span>`);
@@ -1388,6 +1519,7 @@ function makeHashRow(r) {
   const hashCell = `<span style="font-size:0.62rem;color:var(--text-dim);margin-right:4px">${r.hashType}</span><span style="font-family:'SF Mono',monospace;font-size:0.7rem" title="${esc(r.hash)}">${esc(r.hash.slice(0,10))}…${esc(r.hash.slice(-8))}</span>`;
 
   const links = `<div style="display:flex;gap:3px;flex-wrap:wrap">
+    <a href="https://www.virustotal.com/gui/file/${r.hash}" target="_blank" class="link-btn">VT</a>
     <a href="https://bazaar.abuse.ch/sample/${r.hash}/" target="_blank" class="link-btn">MB</a>
     <a href="https://threatfox.abuse.ch/browse.php?search=ioc:${r.hash}" target="_blank" class="link-btn">TF</a>
     <a href="https://otx.alienvault.com/indicator/file/${r.hash}" target="_blank" class="link-btn">OTX</a>
@@ -1482,12 +1614,16 @@ function loadHashSamples() {
 function copyVisibleHashes() { navigator.clipboard.writeText(getVisibleHashes().map(r => r.hash).join('\n')).then(() => notify('success', `${getVisibleHashes().length} copied`)); }
 
 function exportHashCSV() {
-  const cols = ['Hash','Type','Status','TI_Score','TI_Label','Description','MB_Family','MB_FileName','MB_FileType','MB_FileSize','MB_FirstSeen','MB_Tags','MB_Delivery','TF_IoC_Count','TF_Family','TF_ThreatType','TF_Confidence','TF_FirstSeen','TF_Tags','TF_Reporter','OTX_PulseCount','OTX_MalwareFamilies','OTX_Adversaries','OTX_Tags','CIRCL_KnownGood','CIRCL_Product','CIRCL_Package','HA_Verdict','HA_Family','HA_Type','HA_ThreatScore','MS_FileName','MS_FileType','MS_Size'];
+  const cols = ['Hash','Type','Status','Detection','Detection_Source','VT_Malicious','VT_Suspicious','VT_Total','VT_ThreatLabel','VT_Community','VT_FileType','VT_Name','VT_FirstSeen','VT_Engines','Description','MB_Family','MB_FileName','MB_FileType','MB_FileSize','MB_FirstSeen','MB_Tags','MB_Delivery','TF_IoC_Count','TF_Family','TF_ThreatType','TF_Confidence','TF_FirstSeen','TF_Tags','TF_Reporter','OTX_PulseCount','OTX_MalwareFamilies','OTX_Adversaries','OTX_Tags','CIRCL_KnownGood','CIRCL_Product','CIRCL_Package','HA_Verdict','HA_Family','HA_Type','HA_ThreatScore','MS_FileName','MS_FileType','MS_Size'];
   const rows = HS.results.map(r => {
     const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {}, ms = r.malshare || {}, ha = r.ha || {};
-    const ti = calcTIScore(r);
+    const det = calcDetection(r);
+    const vt = vtOK(r) ? r.vt : {};
     return [
-      r.hash, r.hashType, r.status, ti?.score ?? '', ti?.label ?? '', buildDescription(r) ?? '',
+      r.hash, r.hashType, r.status, det ? `${det.flagged}/${det.total}` : '', det?.src ?? '',
+      vt.mal ?? '', vt.sus ?? '', vt.tot ?? '', vt.label ?? '', vt.rep ?? '', vt.type ?? '', vt.name ?? '', vt.firstSeen ?? '',
+      (vt.engines || []).map(e => `${e.engine}:${e.result || e.category}`).join(';'),
+      buildDescription(r) ?? '',
       mb.family ?? '', mb.fileName ?? '', mb.fileType ?? '', mb.fileSize ?? '', mb.firstSeen ?? '', (mb.tags || []).join(';'), mb.delivery ?? '',
       tf.ioc_count ?? 0, tf.family ?? '', (tf.threatTypes || []).join(';'), tf.confidence ?? '', tf.firstSeen ?? '', (tf.tags || []).join(';'), tf.reporter ?? '',
       otx.pulse_count ?? 0, (otx.malwareFamilies || []).join(';'), (otx.adversaries || []).join(';'), (otx.tags || []).join(';'),
@@ -1498,7 +1634,7 @@ function exportHashCSV() {
   });
   dl('hash-scan.csv', [cols.join(','), ...rows].join('\r\n'), 'text/csv');
 }
-function exportHashJSON() { const out = HS.results.map(r => ({ ...r, description: buildDescription(r), ti: calcTIScore(r) })); dl('hash-scan.json', JSON.stringify(out, null, 2), 'application/json'); }
+function exportHashJSON() { const out = HS.results.map(r => ({ ...r, description: buildDescription(r), detection: calcDetection(r) })); dl('hash-scan.json', JSON.stringify(out, null, 2), 'application/json'); }
 
 function saveSettings() {
   S.concurrency = parseInt(document.getElementById('concurrency').value);
@@ -1533,7 +1669,7 @@ function loadSettings() {
   try {
     const h = JSON.parse(localStorage.getItem('hashscn') || '{}');
     if (h.concurrency) { HS.concurrency = h.concurrency; document.getElementById('hashConcurrency').value = h.concurrency; }
-    if (h.svc) { HS.svc = { ...HS.svc, ...h.svc }; document.getElementById('svcMB').checked = HS.svc.mb; document.getElementById('svcTF').checked = HS.svc.tf; document.getElementById('svcOTX').checked = HS.svc.otx; document.getElementById('svcCIRCL').checked = HS.svc.circl; document.getElementById('svcHA').checked = HS.svc.ha; document.getElementById('svcMS').checked = HS.svc.ms; updateHashSvcToggle(); }
+    if (h.svc) { HS.svc = { ...HS.svc, ...h.svc }; document.getElementById('svcVTH').checked = HS.svc.vt !== false; document.getElementById('svcMB').checked = HS.svc.mb; document.getElementById('svcTF').checked = HS.svc.tf; document.getElementById('svcOTX').checked = HS.svc.otx; document.getElementById('svcCIRCL').checked = HS.svc.circl; document.getElementById('svcHA').checked = HS.svc.ha; document.getElementById('svcMS').checked = HS.svc.ms; updateHashSvcToggle(); }
   } catch {}
 }
 function updateSvcToggle(svc) {
@@ -1549,6 +1685,8 @@ function updateSvcToggle(svc) {
   saveSettings();
 }
 function updateHashSvcToggle() {
+  HS.svc.vt    = document.getElementById('svcVTH').checked;
+  document.getElementById('lbl-vth').classList.toggle('active', HS.svc.vt);
   HS.svc.mb    = document.getElementById('svcMB').checked;
   HS.svc.tf    = document.getElementById('svcTF').checked;
   HS.svc.otx   = document.getElementById('svcOTX').checked;
@@ -1603,10 +1741,11 @@ async function testProxy() {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const h = await r.json();
     const has = new Set(h.endpoints || []);
-    const required = ['/api/mb','/api/tf','/api/otx','/api/circl','/api/malshare','/api/ha'];
+    const required = ['/api/vt','/api/mb','/api/tf','/api/otx','/api/circl','/api/malshare','/api/ha'];
     const missing = required.filter(e => !has.has(e));
     if (missing.length) notify('error', `Build ${h.build}: MISSING ${missing.join(', ')}. Redeploy server.js.`);
-    else notify('success', `Proxy OK (build ${h.build}) — all hash endpoints present`);
+    else if (!/vt-scoring|^hash-v([6-9]|\d\d)/.test(h.build || '')) notify('error', `Build ${h.build}: VirusTotal hash scoring needs the newer server.js — redeploy.`);
+    else notify('success', `Proxy OK (build ${h.build}) — all hash endpoints + VT file scoring present`);
   } catch (e) { notify('error', `Proxy unreachable: ${e.message}`); }
 }
 

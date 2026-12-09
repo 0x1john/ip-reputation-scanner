@@ -7,7 +7,7 @@ const dns   = require('dns');
 const { URL } = require('url');
 
 const PORT  = process.env.PORT || 3000;
-const BUILD = 'hash-v5-description';
+const BUILD = 'hash-v6-vt-scoring';
 
 const ALLOWED = (process.env.ALLOWED_ORIGINS || '')
   .split(',').map(s => s.trim()).filter(Boolean)
@@ -123,7 +123,9 @@ http.createServer(async (request, response) => {
     const target = u.searchParams.get('target');
     const key    = request.headers['x-vt-key'];
     if (!target || !key) return send(400, { error: 'Missing target or key' });
-    const type = /^(\d{1,3}\.){3}\d{1,3}$/.test(target) || target.includes(':') ? 'ip_addresses' : 'domains';
+    const isHash = /^([a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$/.test(target);
+    const type = isHash ? 'files'
+      : /^(\d{1,3}\.){3}\d{1,3}$/.test(target) || target.includes(':') ? 'ip_addresses' : 'domains';
     try {
       const r = await req({
         hostname: 'www.virustotal.com',
@@ -132,7 +134,38 @@ http.createServer(async (request, response) => {
         headers: { 'x-apikey': key, 'Accept': 'application/json' },
       });
       if (r.status === 429) response.setHeader('X-RateLimit-Backoff', '60');
-      send(r.status, r.text);
+      if (!isHash || r.status !== 200) return send(r.status, r.text);
+
+      // File reports include every engine's result (often several hundred KB).
+      // Return a condensed report with just what the hash scanner scores on.
+      let j; try { j = JSON.parse(r.text); } catch { return send(502, { error: 'VT bad response' }); }
+      const a = j?.data?.attributes || {};
+      const detections = Object.entries(a.last_analysis_results || {})
+        .filter(([, v]) => v && (v.category === 'malicious' || v.category === 'suspicious'))
+        .map(([engine, v]) => ({ engine: v.engine_name || engine, category: v.category, result: v.result || null }))
+        .sort((x, y) => (x.category === y.category ? x.engine.localeCompare(y.engine) : x.category === 'malicious' ? -1 : 1));
+      const ptc = a.popular_threat_classification || {};
+      send(200, {
+        condensed: true,
+        stats: a.last_analysis_stats || {},
+        detections,
+        threatLabel: ptc.suggested_threat_label || null,
+        threatCategory: (ptc.popular_threat_category || []).map(c => c.value).filter(Boolean).slice(0, 3),
+        threatNames: (ptc.popular_threat_name || []).map(c => c.value).filter(Boolean).slice(0, 3),
+        reputation: a.reputation ?? null,
+        votes: a.total_votes || null,
+        meaningfulName: a.meaningful_name || null,
+        names: (a.names || []).slice(0, 5),
+        typeDescription: a.type_description || null,
+        typeTag: a.type_tag || null,
+        size: a.size ?? null,
+        firstSubmission: a.first_submission_date ?? null,
+        lastAnalysis: a.last_analysis_date ?? null,
+        timesSubmitted: a.times_submitted ?? null,
+        tags: (a.tags || []).slice(0, 10),
+        signer: a.signature_info?.signers || a.signature_info?.product || null,
+        sha256: a.sha256 || null,
+      });
     } catch (e) { send(502, { error: e.message }); }
     return;
   }

@@ -11,6 +11,7 @@ A browser-based IP reputation scanner that checks IPs against **VirusTotal**, **
 - **Flexible IP input** — paste IPs separated by comma, space, newline, quotes (`'` `"`) or upload a CSV/TXT file
 - **3 services** — VirusTotal, AbuseIPDB, Cisco Talos (link-based, or via CORS proxy)
 - **Real-time results** — live table with color-coded reputation scores as scans complete
+- **Hash scanning with VirusTotal-style scoring** — each MD5/SHA1/SHA256 gets a detection ring (`X / Y` security vendors that flagged it), the VT popular threat label, community score, and a hover list of the flagging engines. Without a VT key (or if VT has no record) the ring falls back to `X / N` intel sources (MalwareBazaar, ThreatFox, OTX, Hybrid Analysis, MalShare, NSRL). Verdict: ≥3 vendors or a strong intel hit → malicious, 1–2 → suspicious, 0 → clean
 - **Export** — download results as CSV or JSON
 - **No backend** — pure browser tool, API keys stored in localStorage only
 

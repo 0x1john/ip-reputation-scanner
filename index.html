@@ -545,10 +545,13 @@ function effKeys(svc) {
   return [...new Set(list.map(k => (k || '').trim()).filter(Boolean))];
 }
 
+// Sign-in + vault run as a Vercel function next to the page (same origin); other hosts call the Vercel deployment
+const TEAM_API = 'https://ip-reputation-scanner-chi.vercel.app';
+function authBase() { return IS_LOCAL || /\.vercel\.app$/.test(location.hostname) ? '' : TEAM_API; }
 async function authApi(path, opts = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (AUTH.token) headers.Authorization = 'Bearer ' + AUTH.token;
-  const r = await fetch(`${proxyBase()}${path}`, { ...opts, headers });
+  const r = await fetch(`${authBase()}${path}`, { ...opts, headers });
   let d = {}; try { d = await r.json(); } catch {}
   if (r.status === 401 && AUTH.token && !path.startsWith('/api/auth/verify')) { authSignOut(true); throw new Error('Session expired — sign in again'); }
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
@@ -559,7 +562,7 @@ async function authSendCode() {
   const email = document.getElementById('authEmail').value.trim().toLowerCase();
   if (!/^[^@\s]+@cybersecon\.com$/.test(email)) { authMsg('Only @cybersecon.com addresses can sign in', '#f87171'); return; }
   const btn = document.getElementById('btnSendOtp'); btn.disabled = true;
-  authMsg('Sending code… (the proxy may take ~30s to wake up)');
+  authMsg('Sending code…');
   try {
     await authApi('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ email }) });
     document.getElementById('authOtpStep').classList.remove('hidden');

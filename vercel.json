@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    { "source": "/api/auth/:path*", "destination": "/api/team?__p=/api/auth/:path*" },
+    { "source": "/api/vault", "destination": "/api/team?__p=/api/vault" },
+    { "source": "/api/vault/:path*", "destination": "/api/team?__p=/api/vault/:path*" }
+  ],
+  "functions": { "api/team.js": { "maxDuration": 20 } }
+}

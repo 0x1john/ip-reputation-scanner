@@ -3,47 +3,51 @@
  * Team sign-in (email OTP) + encrypted API-key vault.
  *
  * Only addresses @ALLOWED_EMAIL_DOMAIN (default cybersecon.com) can sign in.
- * Keys are AES-256-GCM encrypted before they are written to Supabase, so the
- * database only ever holds ciphertext.
+ * Key sets are AES-256-GCM encrypted before they are written to storage
+ * (a PRIVATE Vercel Blob store), so storage only ever holds ciphertext.
+ * One-time codes are stored hashed (HMAC) in the same private store, so the
+ * flow works on serverless (Vercel functions) as well as on a single server.
  *
- * Required env (Render):
- *   APP_SECRET            >= 32 random chars (signs sessions + encrypts the vault)
- *   SUPABASE_URL          https://<project>.supabase.co
- *   SUPABASE_SERVICE_KEY  service_role key (server only, never sent to browsers)
- *   BREVO_API_KEY         Brevo transactional email API key
- *   OTP_FROM_EMAIL        verified Brevo sender address
- * Optional:
- *   OTP_FROM_NAME         default "SOC Threat Scanner"
- *   ALLOWED_EMAIL_DOMAIN  default cybersecon.com
- *   TEAM_ADMINS           comma list of emails allowed to edit TEAM keys
- *                         (empty = every verified user can edit them)
+ * Env:
+ *   APP_SECRET              >= 32 random chars (signs sessions + encrypts the vault)
+ *   BLOB_READ_WRITE_TOKEN   private Vercel Blob store (auto-set when the store is linked)
+ *   Email — any ONE of:
+ *     SMTP_USER + SMTP_PASS (+ SMTP_HOST, default smtp.gmail.com; SMTP_PORT, default 465)
+ *     BREVO_API_KEY + OTP_FROM_EMAIL
+ *     RESEND_API_KEY + OTP_FROM_EMAIL
+ *   Optional: OTP_FROM_EMAIL, OTP_FROM_NAME, ALLOWED_EMAIL_DOMAIN, TEAM_ADMINS
  */
 const crypto = require('crypto');
 
+let blobSdk = null;
+try { blobSdk = require('@vercel/blob'); } catch { /* not installed (e.g. Render) → sign-in disabled there */ }
+
 const DOMAIN      = (process.env.ALLOWED_EMAIL_DOMAIN || 'cybersecon.com').toLowerCase().replace(/^@/, '');
 const APP_SECRET  = process.env.APP_SECRET || '';
-const SB_URL      = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
-const SB_KEY      = process.env.SUPABASE_SERVICE_KEY || '';
+const BLOB_TOKEN  = process.env.BLOB_READ_WRITE_TOKEN || '';
+const SMTP_USER   = process.env.SMTP_USER || '';
+const SMTP_PASS   = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
+const SMTP_HOST   = process.env.SMTP_HOST || 'smtp.gmail.com';
+const SMTP_PORT   = parseInt(process.env.SMTP_PORT || '465', 10);
 const BREVO_KEY   = process.env.BREVO_API_KEY || '';
-const FROM_EMAIL  = process.env.OTP_FROM_EMAIL || '';
+const RESEND_KEY  = process.env.RESEND_API_KEY || '';
+const FROM_EMAIL  = process.env.OTP_FROM_EMAIL || SMTP_USER;
 const FROM_NAME   = process.env.OTP_FROM_NAME || 'SOC Threat Scanner';
 const TEAM_ADMINS = (process.env.TEAM_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 
+const MAILER = SMTP_USER && SMTP_PASS ? 'smtp' : BREVO_KEY && FROM_EMAIL ? 'brevo' : RESEND_KEY && FROM_EMAIL ? 'resend' : null;
 const OTP_TTL_MS     = 10 * 60 * 1000;
 const OTP_RESEND_MS  = 60 * 1000;
 const OTP_MAX_TRIES  = 5;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const TABLE          = 'key_vault';
 
 // Shape of a key set: service → max number of keys
 const KEY_SHAPE = { vt: 4, abuse: 4, mb: 1, otx: 1, malshare: 1, ha: 1 };
 
 const missing = [
   APP_SECRET.length >= 32 ? null : 'APP_SECRET (>=32 chars)',
-  SB_URL ? null : 'SUPABASE_URL',
-  SB_KEY ? null : 'SUPABASE_SERVICE_KEY',
-  BREVO_KEY ? null : 'BREVO_API_KEY',
-  FROM_EMAIL ? null : 'OTP_FROM_EMAIL',
+  blobSdk && BLOB_TOKEN ? null : 'BLOB_READ_WRITE_TOKEN (private Vercel Blob store)',
+  MAILER ? null : 'email sender (SMTP_USER+SMTP_PASS, or BREVO_API_KEY/RESEND_API_KEY + OTP_FROM_EMAIL)',
 ].filter(Boolean);
 const enabled = missing.length === 0;
 
@@ -111,54 +115,64 @@ function cleanKeys(input) {
 }
 const emptyKeys = () => cleanKeys({});
 
-// ── Supabase (PostgREST) ──
-async function sb(pathAndQuery, opts = {}) {
-  const r = await fetch(`${SB_URL}/rest/v1/${pathAndQuery}`, {
-    ...opts,
-    headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json', ...(opts.headers || {}) },
-  });
-  const text = await r.text();
-  if (!r.ok) throw new Error(`Supabase ${r.status}: ${text.slice(0, 200)}`);
-  return text ? JSON.parse(text) : null;
+// ── private Vercel Blob storage (strongly consistent reads: useCache:false) ──
+const sha = v => crypto.createHash('sha256').update(v).digest('hex');
+const vaultPath = id => id === 'team' ? 'vault/team.json' : `vault/user-${sha(id)}.json`;
+const otpPath = email => `otp/${sha('otp:' + email)}.json`;
+async function kvGet(pathname) {
+  const r = await blobSdk.get(pathname, { access: 'private', useCache: false, token: BLOB_TOKEN });
+  if (!r || !r.stream) return null;
+  const text = await new Response(r.stream).text();
+  return { value: JSON.parse(text), etag: r.blob && r.blob.etag };
 }
+async function kvPut(pathname, value, ifMatch) {
+  return blobSdk.put(pathname, JSON.stringify(value), {
+    access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json',
+    cacheControlMaxAge: 60, token: BLOB_TOKEN, ...(ifMatch ? { ifMatch } : {}),
+  });
+}
+async function kvDel(pathname) { try { await blobSdk.del(pathname, { token: BLOB_TOKEN }); } catch {} }
+
 async function vaultGet(id) {
-  const rows = await sb(`${TABLE}?id=eq.${encodeURIComponent(id)}&select=data,updated_by,updated_at`);
-  if (!rows || !rows.length) return { keys: emptyKeys(), updatedBy: null, updatedAt: null };
+  const rec = await kvGet(vaultPath(id)).catch(e => { if (e && /not.?found/i.test(e.name + e.message)) return null; throw e; });
+  if (!rec) return { keys: emptyKeys(), updatedBy: null, updatedAt: null };
   let keys = emptyKeys();
-  try { keys = cleanKeys(decrypt(rows[0].data, id)); } catch { /* wrong secret / tampered → treat as empty */ }
-  return { keys, updatedBy: rows[0].updated_by, updatedAt: rows[0].updated_at };
+  try { keys = cleanKeys(decrypt(rec.value.data, id)); } catch { /* wrong secret / tampered → treat as empty */ }
+  return { keys, updatedBy: rec.value.updatedBy || null, updatedAt: rec.value.updatedAt || null };
 }
 async function vaultPut(id, keys, by) {
-  await sb(`${TABLE}?on_conflict=id`, {
-    method: 'POST',
-    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify([{ id, data: encrypt(keys, id), updated_by: by, updated_at: new Date().toISOString() }]),
-  });
+  await kvPut(vaultPath(id), { data: encrypt(keys, id), updatedBy: by, updatedAt: new Date().toISOString() });
 }
 
-// ── Brevo ──
+// ── email (SMTP / Brevo / Resend) ──
 async function sendOtpEmail(to, code) {
   const html = `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:420px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px">
     <h2 style="margin:0 0 8px;color:#111827">Your sign-in code</h2>
     <p style="color:#4b5563;margin:0 0 18px">Use this code to sign in to the SOC Threat Scanner. It expires in 10 minutes.</p>
     <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#1d4ed8;background:#eff6ff;border-radius:10px;padding:14px;text-align:center">${code}</div>
     <p style="color:#9ca3af;font-size:12px;margin:18px 0 0">If you didn't request this, you can ignore this email.</p></div>`;
-  const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+  const subject = `${code} is your SOC Threat Scanner sign-in code`;
+  const text = `Your SOC Threat Scanner sign-in code is ${code}. It expires in 10 minutes.`;
+  if (MAILER === 'smtp') {
+    const nodemailer = require('nodemailer');
+    const t = nodemailer.createTransport({ host: SMTP_HOST, port: SMTP_PORT, secure: SMTP_PORT === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } });
+    try { await t.sendMail({ from: `"${FROM_NAME}" <${FROM_EMAIL}>`, to, subject, text, html }); }
+    catch (e) { throw new Error(`Mail SMTP: ${e.message}`); }
+    return;
+  }
+  const isBrevo = MAILER === 'brevo';
+  const r = await fetch(isBrevo ? 'https://api.brevo.com/v3/smtp/email' : 'https://api.resend.com/emails', {
     method: 'POST',
-    headers: { 'api-key': BREVO_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({
-      sender: { name: FROM_NAME, email: FROM_EMAIL },
-      to: [{ email: to }],
-      subject: `${code} is your SOC Threat Scanner sign-in code`,
-      htmlContent: html,
-      textContent: `Your SOC Threat Scanner sign-in code is ${code}. It expires in 10 minutes.`,
-    }),
+    headers: isBrevo ? { 'api-key': BREVO_KEY, 'Content-Type': 'application/json', Accept: 'application/json' }
+                     : { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(isBrevo
+      ? { sender: { name: FROM_NAME, email: FROM_EMAIL }, to: [{ email: to }], subject, htmlContent: html, textContent: text }
+      : { from: `${FROM_NAME} <${FROM_EMAIL}>`, to: [to], subject, html, text }),
   });
-  if (!r.ok) throw new Error(`Brevo ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  if (!r.ok) throw new Error(`Mail ${MAILER} ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
 
 // ── in-memory OTP + rate limits ──
-const otps = new Map();      // email → { hash, exp, tries, sentAt }
 const ipHits = new Map();    // ip → [timestamps]
 function ipLimited(ip, max = 15, windowMs = 60 * 60 * 1000) {
   const now = Date.now();
@@ -168,11 +182,14 @@ function ipLimited(ip, max = 15, windowMs = 60 * 60 * 1000) {
 }
 setInterval(() => {
   const now = Date.now();
-  for (const [k, v] of otps) if (v.exp < now) otps.delete(k);
   for (const [k, v] of ipHits) if (!v.some(t => now - t < 3600000)) ipHits.delete(k);
 }, 5 * 60 * 1000).unref();
 
 function readJson(req, limit = 16 * 1024) {
+  if (req.body !== undefined && req.body !== null) {   // Vercel functions pre-parse the body
+    if (typeof req.body === 'object' && !Buffer.isBuffer(req.body)) return Promise.resolve(req.body);
+    try { return Promise.resolve(JSON.parse(String(req.body) || '{}')); } catch { return Promise.reject(new Error('Invalid JSON')); }
+  }
   return new Promise((resolve, reject) => {
     let size = 0; const buf = [];
     req.on('data', c => { size += c.length; if (size > limit) { reject(new Error('Body too large')); req.destroy(); } else buf.push(c); });
@@ -187,7 +204,7 @@ async function handle(req, u, send) {
   if (!p.startsWith('/api/auth/') && !p.startsWith('/api/vault')) return false;
 
   if (p === '/api/auth/config') {
-    send(200, { enabled, domain: DOMAIN, ...(enabled ? {} : { missing }) });
+    send(200, { enabled, domain: DOMAIN, mailer: MAILER, ...(enabled ? {} : { missing }) });
     return true;
   }
   if (!enabled) { send(503, { error: `Team sign-in is not configured on the server (missing: ${missing.join(', ')})` }); return true; }
@@ -199,14 +216,19 @@ async function handle(req, u, send) {
       const email = normEmail(raw);
       if (!emailAllowed(email)) { send(403, { error: `Only @${DOMAIN} addresses can sign in` }); return true; }
       if (ipLimited(clientIp(req))) { send(429, { error: 'Too many requests — try again later' }); return true; }
-      const prev = otps.get(email);
-      if (prev && Date.now() - prev.sentAt < OTP_RESEND_MS) {
-        send(429, { error: `Please wait ${Math.ceil((OTP_RESEND_MS - (Date.now() - prev.sentAt)) / 1000)}s before requesting another code` });
+      const prevRec = await kvGet(otpPath(email)).catch(() => null);
+      const prev = prevRec && prevRec.value;
+      const now = Date.now();
+      if (prev && now - prev.sentAt < OTP_RESEND_MS) {
+        send(429, { error: `Please wait ${Math.ceil((OTP_RESEND_MS - (now - prev.sentAt)) / 1000)}s before requesting another code` });
         return true;
       }
+      const winStart = prev && now - (prev.winStart || 0) < 3600000 ? prev.winStart : now;
+      const sends = (prev && winStart === prev.winStart ? prev.sends || 0 : 0) + 1;
+      if (sends > 6) { send(429, { error: 'Too many codes requested for this address — try again in an hour' }); return true; }
       const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+      await kvPut(otpPath(email), { hash: hmac(`otp:${email}:${code}`).toString('hex'), exp: now + OTP_TTL_MS, tries: 0, sentAt: now, winStart, sends });
       await sendOtpEmail(email, code);
-      otps.set(email, { hash: hmac(`otp:${email}:${code}`), exp: Date.now() + OTP_TTL_MS, tries: 0, sentAt: Date.now() });
       send(200, { ok: true, expiresIn: OTP_TTL_MS / 1000 });
       return true;
     }
@@ -217,15 +239,19 @@ async function handle(req, u, send) {
       const email = normEmail(body.email);
       const code = String(body.code || '').replace(/\D/g, '');
       if (ipLimited(clientIp(req), 40)) { send(429, { error: 'Too many attempts — try again later' }); return true; }
-      const rec = otps.get(email);
-      if (!rec || rec.exp < Date.now()) { otps.delete(email); send(400, { error: 'Code expired — request a new one' }); return true; }
-      if (code.length !== 6 || !safeEq(hmac(`otp:${email}:${code}`), rec.hash)) {
-        rec.tries++;
-        if (rec.tries >= OTP_MAX_TRIES) { otps.delete(email); send(400, { error: 'Too many wrong codes — request a new one' }); }
-        else send(400, { error: `Incorrect code (${OTP_MAX_TRIES - rec.tries} attempts left)` });
+      const got = await kvGet(otpPath(email)).catch(() => null);
+      const rec = got && got.value;
+      if (!rec || !rec.hash || rec.exp < Date.now()) { send(400, { error: 'Code expired — request a new one' }); return true; }
+      if (rec.tries >= OTP_MAX_TRIES) { await kvPut(otpPath(email), { ...rec, hash: null }); send(400, { error: 'Too many wrong codes — request a new one' }); return true; }
+      // count the attempt atomically BEFORE checking, so parallel guesses can't bypass the limit
+      try { await kvPut(otpPath(email), { ...rec, tries: rec.tries + 1 }, got.etag); }
+      catch { send(409, { error: 'Please try again' }); return true; }
+      if (code.length !== 6 || !safeEq(hmac(`otp:${email}:${code}`), Buffer.from(rec.hash, 'hex'))) {
+        const left = OTP_MAX_TRIES - rec.tries - 1;
+        send(400, { error: left > 0 ? `Incorrect code (${left} attempt${left > 1 ? 's' : ''} left)` : 'Too many wrong codes — request a new one' });
         return true;
       }
-      otps.delete(email);
+      await kvPut(otpPath(email), { ...rec, hash: null, tries: rec.tries + 1 });   // one-time use (keeps resend cooldown info)
       send(200, { token: issueToken(email), email, expiresAt: Date.now() + SESSION_TTL_MS, canEditTeam: canEditTeam(email) });
       return true;
     }
@@ -256,12 +282,12 @@ async function handle(req, u, send) {
     return true;
   } catch (e) {
     console.error('[auth]', e.message);
-    const userMsg = /^Brevo/.test(e.message) ? 'Could not send the code email — check the Brevo configuration'
-      : /^Supabase/.test(e.message) ? 'Key vault storage error'
+    const userMsg = /^Mail/.test(e.message) ? 'Could not send the code email — check the email configuration'
+      : /blob/i.test(e.name + e.message) ? 'Key vault storage error'
       : e.message === 'Invalid JSON' || e.message === 'Body too large' ? e.message : 'Server error';
     send(500, { error: userMsg });
     return true;
   }
 }
 
-module.exports = { handle, enabled, missing, DOMAIN };
+module.exports = { handle, enabled, missing, DOMAIN, MAILER };

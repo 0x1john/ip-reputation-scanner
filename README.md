@@ -63,26 +63,28 @@ API keys are never written to `localStorage`. Signed-out users' keys live only i
 
 ## Team sign-in & key vault (@cybersecon.com)
 
-Only `@cybersecon.com` users can save API keys. They sign in with an emailed 6-digit code (10-minute expiry, 5 attempts, 60 s resend cooldown); the session lasts 7 days. Keys are encrypted with AES-256-GCM by the proxy before being stored in Supabase.
+Only `@cybersecon.com` users can save API keys. They sign in with an emailed 6-digit code (10-minute expiry, 5 attempts, 60 s resend cooldown, max 6 codes/hour); the session lasts 7 days.
 
 - **My keys**: personal, visible only to that user.
 - **Team keys**: shared by every verified user. If `TEAM_ADMINS` is set, only those emails can change them; everyone else sees them read-only.
 - Scans use personal keys first, then team keys (VT/AbuseIPDB rotate across all of them).
 - **Not signed in:** keys work for the current browser tab only (`sessionStorage`) and are never saved. Keys that were saved in `localStorage` by older versions are moved out of it automatically.
 
-### Setup
-1. **Supabase**: create a new project and run [`vault-schema.sql`](vault-schema.sql) in the SQL editor. Copy the Project URL and the `service_role` key (Settings → API).
-2. **Brevo**: create a free account, verify a sender address (Senders & IP → Senders), and create an API key (SMTP & API → API keys).
-3. **Render** → service → Environment, add:
+### How it runs
+- `api/team.js` is a Vercel function that serves `/api/auth/*` and `/api/vault*` (see `vercel.json`); the logic is in `auth.js`.
+- Storage is a **private** Vercel Blob store (`scanner-key-vault`). Key sets are AES-256-GCM encrypted with a key derived from `APP_SECRET`, and blob names are hashed, so the store holds no readable keys or emails. One-time codes are stored only as HMAC hashes.
+- Sessions are HMAC-signed tokens (no cookies).
 
+### Vercel environment variables
 | Variable | Value |
 |---|---|
-| `APP_SECRET` | 32+ random characters (use Render's *Generate*). Changing it signs everyone out and makes stored keys unreadable |
-| `SUPABASE_URL` | `https://<project>.supabase.co` |
-| `SUPABASE_SERVICE_KEY` | the `service_role` key |
-| `BREVO_API_KEY` | Brevo API key |
-| `OTP_FROM_EMAIL` | the verified Brevo sender |
+| `APP_SECRET` | random 64 chars, already set. Changing it signs everyone out and makes stored keys unreadable |
+| `BLOB_READ_WRITE_TOKEN` | set automatically by the linked Blob store |
+| **Email, any one of:** | |
+| `SMTP_USER` + `SMTP_PASS` | e.g. a Gmail/Google Workspace address + its 16-char app password (`SMTP_HOST`/`SMTP_PORT` default to Gmail 465) |
+| `BREVO_API_KEY` + `OTP_FROM_EMAIL` | Brevo API key + a verified Brevo sender |
+| `RESEND_API_KEY` + `OTP_FROM_EMAIL` | Resend key + sender on a verified domain |
 | `TEAM_ADMINS` *(optional)* | comma-separated emails allowed to edit team keys |
 | `ALLOWED_EMAIL_DOMAIN` *(optional)* | defaults to `cybersecon.com` |
 
-`GET /api/auth/config` reports whether sign-in is enabled (and which variables are missing).
+`GET /api/auth/config` reports whether sign-in is enabled and what is missing.

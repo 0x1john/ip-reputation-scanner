@@ -12,3 +12,18 @@ services:
         value: 3000
       - key: NODE_VERSION
         value: 20.11.0
+      # Team sign-in + encrypted key vault (see README "Team sign-in")
+      - key: APP_SECRET
+        generateValue: true
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: OTP_FROM_EMAIL
+        sync: false
+      - key: ALLOWED_EMAIL_DOMAIN
+        value: cybersecon.com
+      - key: TEAM_ADMINS
+        sync: false

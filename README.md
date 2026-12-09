@@ -58,4 +58,31 @@ Talos has no public API. The tool provides a direct link to each IP's Talos page
 
 ## Privacy
 
-API keys are stored in your browser's `localStorage` only — nothing is sent to any server other than the three reputation APIs.
+API keys are never written to `localStorage`. Signed-out users' keys live only in the current tab (`sessionStorage`). Verified @cybersecon.com users' keys are encrypted by the proxy and stored in the team vault (see below). Lookups go through the proxy to the reputation APIs.
+
+
+## Team sign-in & key vault (@cybersecon.com)
+
+Only `@cybersecon.com` users can save API keys. They sign in with an emailed 6-digit code (10-minute expiry, 5 attempts, 60 s resend cooldown); the session lasts 7 days. Keys are encrypted with AES-256-GCM by the proxy before being stored in Supabase.
+
+- **My keys**: personal, visible only to that user.
+- **Team keys**: shared by every verified user. If `TEAM_ADMINS` is set, only those emails can change them; everyone else sees them read-only.
+- Scans use personal keys first, then team keys (VT/AbuseIPDB rotate across all of them).
+- **Not signed in:** keys work for the current browser tab only (`sessionStorage`) and are never saved. Keys that were saved in `localStorage` by older versions are moved out of it automatically.
+
+### Setup
+1. **Supabase**: create a new project and run [`vault-schema.sql`](vault-schema.sql) in the SQL editor. Copy the Project URL and the `service_role` key (Settings → API).
+2. **Brevo**: create a free account, verify a sender address (Senders & IP → Senders), and create an API key (SMTP & API → API keys).
+3. **Render** → service → Environment, add:
+
+| Variable | Value |
+|---|---|
+| `APP_SECRET` | 32+ random characters (use Render's *Generate*). Changing it signs everyone out and makes stored keys unreadable |
+| `SUPABASE_URL` | `https://<project>.supabase.co` |
+| `SUPABASE_SERVICE_KEY` | the `service_role` key |
+| `BREVO_API_KEY` | Brevo API key |
+| `OTP_FROM_EMAIL` | the verified Brevo sender |
+| `TEAM_ADMINS` *(optional)* | comma-separated emails allowed to edit team keys |
+| `ALLOWED_EMAIL_DOMAIN` *(optional)* | defaults to `cybersecon.com` |
+
+`GET /api/auth/config` reports whether sign-in is enabled (and which variables are missing).

@@ -79,6 +79,16 @@ body { background: #030610; color: var(--text); font-family: 'Inter','Segoe UI',
 .icon-btn { background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--text-muted); border-radius: 5px; padding: 4px 6px; cursor: pointer; font-size: 0.7rem; }
 .icon-btn:hover { background: var(--surface-hover); color: var(--text); }
 .icon-btn.danger:hover { color: var(--red); }
+.auth-bar { margin: 0 18px 14px; padding: 12px 14px; border: 1px solid rgba(99,179,255,0.28); border-radius: 10px; background: linear-gradient(135deg,rgba(29,78,216,0.10),rgba(124,58,237,0.08)); }
+.auth-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.auth-title { font-weight: 700; font-size: 0.8rem; }
+.auth-hint { font-size: 0.68rem; color: var(--text-dim); flex-basis: 100%; }
+.auth-input { flex: 0 1 240px; font-family: inherit; font-size: 0.78rem; padding: 6px 9px; }
+.auth-code { flex-basis: 130px; letter-spacing: 4px; font-family: 'Courier New',monospace; text-align: center; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg button { background: transparent; color: var(--text-muted); border: 0; padding: 5px 12px; font-size: 0.72rem; font-weight: 600; cursor: pointer; }
+.seg button.on { background: linear-gradient(135deg,#1d4ed8,#4f46e5); color: #fff; }
+.key-input:disabled { opacity: .55; cursor: not-allowed; }
 .api-footer { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px 14px; border-top: 1px solid var(--border); flex-wrap: wrap; gap: 8px; }
 .section { padding: 18px; }
 .section-title { font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
@@ -232,6 +242,31 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
     <svg class="chevron-icon" id="apiChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
   </div>
   <div class="collapsible-body closed" id="apiBody">
+    <div class="auth-bar" id="authBar">
+      <div id="authSignedOut">
+        <div class="auth-row">
+          <span class="auth-title">🏢 Team sign-in</span>
+          <input id="authEmail" type="email" autocomplete="email" class="key-input auth-input" placeholder="you@cybersecon.com" onkeydown="if(event.key==='Enter')authSendCode()">
+          <button class="btn btn-primary btn-sm" id="btnSendOtp" onclick="authSendCode()">Send code</button>
+          <span id="authOtpStep" class="hidden" style="display:inline-flex;gap:8px;align-items:center">
+            <input id="authCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="key-input auth-input auth-code" placeholder="000000" onkeydown="if(event.key==='Enter')authVerify()">
+            <button class="btn btn-primary btn-sm" id="btnVerifyOtp" onclick="authVerify()">Verify</button>
+          </span>
+          <span id="authMsg" style="font-size:0.7rem;color:var(--text-muted)"></span>
+        </div>
+        <div class="auth-hint" id="authHint">@cybersecon.com users: verify with an emailed code to save API keys securely (team + personal). Without signing in, keys are kept only in this browser tab.</div>
+      </div>
+      <div id="authSignedIn" class="hidden">
+        <div class="auth-row">
+          <span class="auth-title">✅ <span id="authWho"></span></span>
+          <div class="seg"><button id="segPersonal" onclick="authEdit('personal')">My keys</button><button id="segTeam" onclick="authEdit('team')">Team keys</button></div>
+          <span id="authSync" style="font-size:0.7rem;color:var(--text-muted)"></span>
+          <span style="flex:1"></span>
+          <button class="btn btn-ghost btn-sm" onclick="authSignOut()">Sign out</button>
+        </div>
+        <div class="auth-hint" id="authEditHint"></div>
+      </div>
+    </div>
     <div class="api-grid">
       <div class="api-service-block">
         <div class="api-service-head">
@@ -282,7 +317,7 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
         <button class="btn btn-ghost btn-sm" onclick="toggleAllKeys()">👁 Toggle Visibility</button>
         <button class="btn btn-ghost btn-sm" onclick="clearApiKeys()" style="color:var(--red)">🗑 Clear All Keys</button>
       </div>
-      <span style="font-size:0.7rem;color:var(--text-dim)">🔒 Keys stored in browser localStorage only</span>
+      <span id="keyStoreNote" style="font-size:0.7rem;color:var(--text-dim)">🔒 Keys kept in this browser tab only (not saved)</span>
     </div>
   </div>
 </div>
@@ -498,6 +533,125 @@ const HS = {
   startTime: null, processed: 0, total: 0,
 };
 
+// ═══ KEY SETS / TEAM VAULT ═══
+const KEY_SHAPE = { vt: 4, abuse: 4, mb: 1, otx: 1, malshare: 1, ha: 1 };
+function blankKeys() { const o = {}; for (const [k, n] of Object.entries(KEY_SHAPE)) o[k] = Array(n).fill(''); return o; }
+function shapeKeys(src) { const o = blankKeys(); for (const [k, n] of Object.entries(KEY_SHAPE)) for (let i = 0; i < n; i++) o[k][i] = (src && Array.isArray(src[k]) && typeof src[k][i] === 'string') ? src[k][i] : ''; return o; }
+const AUTH = { token: null, email: null, canEditTeam: false, personal: blankKeys(), team: blankKeys(), editing: 'personal', dirty: {}, enabled: null };
+let tabKeys = blankKeys();   // keys for signed-out users — sessionStorage only
+// Keys actually used for lookups: personal first, then team (deduped)
+function effKeys(svc) {
+  const list = AUTH.token ? [...(AUTH.personal[svc] || []), ...(AUTH.team[svc] || [])] : (tabKeys[svc] || []);
+  return [...new Set(list.map(k => (k || '').trim()).filter(Boolean))];
+}
+
+async function authApi(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (AUTH.token) headers.Authorization = 'Bearer ' + AUTH.token;
+  const r = await fetch(`${proxyBase()}${path}`, { ...opts, headers });
+  let d = {}; try { d = await r.json(); } catch {}
+  if (r.status === 401 && AUTH.token && !path.startsWith('/api/auth/verify')) { authSignOut(true); throw new Error('Session expired — sign in again'); }
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+function authMsg(t, color) { const el = document.getElementById('authMsg'); el.textContent = t || ''; el.style.color = color || 'var(--text-muted)'; }
+async function authSendCode() {
+  const email = document.getElementById('authEmail').value.trim().toLowerCase();
+  if (!/^[^@\s]+@cybersecon\.com$/.test(email)) { authMsg('Only @cybersecon.com addresses can sign in', '#f87171'); return; }
+  const btn = document.getElementById('btnSendOtp'); btn.disabled = true;
+  authMsg('Sending code… (the proxy may take ~30s to wake up)');
+  try {
+    await authApi('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ email }) });
+    document.getElementById('authOtpStep').classList.remove('hidden');
+    btn.textContent = 'Resend';
+    authMsg(`Code sent to ${email} — valid for 10 min`, '#34d399');
+    document.getElementById('authCode').focus();
+  } catch (e) { authMsg(e.message, '#f87171'); }
+  finally { setTimeout(() => { btn.disabled = false; }, 2000); }
+}
+async function authVerify() {
+  const email = document.getElementById('authEmail').value.trim().toLowerCase();
+  const code = document.getElementById('authCode').value.replace(/\D/g, '');
+  if (code.length !== 6) { authMsg('Enter the 6-digit code', '#f87171'); return; }
+  const btn = document.getElementById('btnVerifyOtp'); btn.disabled = true;
+  try {
+    const d = await authApi('/api/auth/verify', { method: 'POST', body: JSON.stringify({ email, code }) });
+    AUTH.token = d.token; AUTH.email = d.email; AUTH.canEditTeam = !!d.canEditTeam;
+    try { localStorage.setItem('ipscn_auth', JSON.stringify({ token: d.token, email: d.email })); } catch {}
+    document.getElementById('authCode').value = '';
+    authMsg('');
+    await authLoadVault();
+    notify('success', `Signed in as ${d.email}`);
+  } catch (e) { authMsg(e.message, '#f87171'); }
+  finally { btn.disabled = false; }
+}
+async function authLoadVault() {
+  const d = await authApi('/api/vault');
+  AUTH.email = d.email; AUTH.canEditTeam = !!d.canEditTeam;
+  AUTH.personal = shapeKeys(d.personal?.keys); AUTH.team = shapeKeys(d.team?.keys);
+  AUTH.teamMeta = d.team; AUTH.dirty = {};
+  // first sign-in: offer to move keys typed in this tab into the personal vault
+  const tabHas = Object.values(tabKeys).some(a => a.some(k => k.trim()));
+  const personalEmpty = !Object.values(AUTH.personal).some(a => a.some(k => k.trim()));
+  if (tabHas && personalEmpty && confirm('Save the API keys you entered in this tab to your personal key vault?')) {
+    AUTH.personal = shapeKeys(tabKeys); AUTH.dirty.personal = true; vaultSaveSoon();
+  }
+  tabKeys = blankKeys(); try { sessionStorage.removeItem('ipscn_tabkeys'); } catch {}
+  authEdit(AUTH.editing || 'personal');
+}
+function authEdit(scope) {
+  AUTH.editing = scope;
+  S.keys = scope === 'team' ? AUTH.team : AUTH.personal;
+  renderAuth(); renderKeys(); rebuildKeyManagers();
+}
+function renderAuth() {
+  const on = !!AUTH.token;
+  document.getElementById('authSignedOut').classList.toggle('hidden', on);
+  document.getElementById('authSignedIn').classList.toggle('hidden', !on);
+  if (AUTH.enabled === false && !on) document.getElementById('authHint').textContent = 'Team sign-in is not configured on the proxy yet. Keys are kept only in this browser tab.';
+  if (!on) { document.getElementById('keyStoreNote').textContent = '🔒 Keys kept in this browser tab only (not saved)'; return; }
+  document.getElementById('authWho').textContent = AUTH.email;
+  document.getElementById('segPersonal').classList.toggle('on', AUTH.editing === 'personal');
+  document.getElementById('segTeam').classList.toggle('on', AUTH.editing === 'team');
+  const tm = AUTH.teamMeta?.updatedBy ? ` Last changed by ${AUTH.teamMeta.updatedBy}.` : '';
+  document.getElementById('authEditHint').textContent = AUTH.editing === 'team'
+    ? (AUTH.canEditTeam ? 'Editing TEAM keys — shared with every verified @cybersecon.com user.' : 'Team keys are read-only for you (only team admins can change them).') + tm
+    : 'Editing YOUR personal keys — only you can see them. Scans use your keys first, then the team keys.';
+  document.getElementById('keyStoreNote').textContent = '🔐 Keys saved encrypted in the team vault';
+}
+function setSync(t, c) { const el = document.getElementById('authSync'); if (el) { el.textContent = t; el.style.color = c || 'var(--text-muted)'; } }
+function vaultSaveSoon() { setSync('Saving…'); clearTimeout(vaultSaveSoon._t); vaultSaveSoon._t = setTimeout(vaultSave, 900); }
+async function vaultSave() {
+  for (const scope of ['personal', 'team']) {
+    if (!AUTH.dirty[scope]) continue;
+    try {
+      await authApi(`/api/vault/${scope}`, { method: 'PUT', body: JSON.stringify({ keys: AUTH[scope] }) });
+      AUTH.dirty[scope] = false;
+      if (scope === 'team') AUTH.teamMeta = { ...(AUTH.teamMeta || {}), updatedBy: AUTH.email };
+      setSync('✓ Saved to vault', '#34d399');
+    } catch (e) { setSync('✕ ' + e.message, '#f87171'); return; }
+  }
+}
+function authSignOut(expired) {
+  AUTH.token = null; AUTH.email = null; AUTH.personal = blankKeys(); AUTH.team = blankKeys(); AUTH.dirty = {};
+  try { localStorage.removeItem('ipscn_auth'); } catch {}
+  S.keys = tabKeys;
+  document.getElementById('authOtpStep').classList.add('hidden');
+  document.getElementById('btnSendOtp').textContent = 'Send code';
+  renderAuth(); renderKeys(); rebuildKeyManagers();
+  if (expired) notify('error', 'Session expired — sign in again to load your keys');
+}
+async function authInit() {
+  try { const d = await authApi('/api/auth/config'); AUTH.enabled = !!d.enabled; } catch { AUTH.enabled = null; }
+  let saved = null; try { saved = JSON.parse(localStorage.getItem('ipscn_auth') || 'null'); } catch {}
+  if (saved && saved.token) {
+    AUTH.token = saved.token; AUTH.email = saved.email;
+    try { await authLoadVault(); } catch (e) { if (AUTH.token) { notify('error', 'Could not load key vault: ' + e.message); renderAuth(); } }
+  }
+  renderAuth();
+}
+function rebuildKeyManagers() { vtKM = new KeyManager(effKeys('vt')); abuseKM = new KeyManager(effKeys('abuse')); refreshKeyStatus(); }
+
 class KeyManager {
   constructor(keys) { this.keys = (keys || []).filter(k => k && k.trim()); this.idx = 0; this.limited = new Map(); }
   getKey() { const avail = this.keys.filter(k => !this.limited.has(k)); if (!avail.length) return null; const k = avail[this.idx % avail.length]; this.idx = (this.idx + 1) % avail.length; return k; }
@@ -649,7 +803,7 @@ async function abuseFetch(ip, key) {
 async function mbFetch(hash) {
   const base = proxyBase();
   const headers = {};
-  const key = (S.keys.mb?.[0] || '').trim();
+  const key = (effKeys('mb')[0] || '');
   if (key) headers['x-mb-key'] = key;
   const r = await fetch(`${base}/api/mb?hash=${encodeURIComponent(hash)}`, { headers });
   if (!r.ok) { let msg = `MB HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
@@ -672,7 +826,7 @@ async function mbFetch(hash) {
 async function tfFetch(hash) {
   const base = proxyBase();
   const headers = {};
-  const key = (S.keys.mb?.[0] || '').trim();
+  const key = (effKeys('mb')[0] || '');
   if (key) headers['x-mb-key'] = key;
   const r = await fetch(`${base}/api/tf?hash=${encodeURIComponent(hash)}`, { headers });
   if (!r.ok) { let msg = `TF HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
@@ -699,7 +853,7 @@ async function tfFetch(hash) {
 async function otxFetch(hash) {
   const base = proxyBase();
   const headers = {};
-  const key = (S.keys.otx?.[0] || '').trim();
+  const key = (effKeys('otx')[0] || '');
   if (key) headers['x-otx-key'] = key;
   const r = await fetch(`${base}/api/otx?hash=${encodeURIComponent(hash)}`, { headers });
   if (!r.ok) { let msg = `OTX HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
@@ -744,7 +898,7 @@ async function circlFetch(hash) {
 async function malshareFetch(hash) {
   const base = proxyBase();
   const headers = {};
-  const key = (S.keys.malshare?.[0] || '').trim();
+  const key = (effKeys('malshare')[0] || '');
   if (key) headers['x-malshare-key'] = key;
   const r = await fetch(`${base}/api/malshare?hash=${encodeURIComponent(hash)}`, { headers });
   if (!r.ok) { let msg = `MalShare HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
@@ -763,7 +917,7 @@ async function malshareFetch(hash) {
 async function haFetch(hash) {
   const base = proxyBase();
   const headers = {};
-  const key = (S.keys.ha?.[0] || '').trim();
+  const key = (effKeys('ha')[0] || '');
   if (key) headers['x-ha-key'] = key;
   const r = await fetch(`${base}/api/ha?hash=${encodeURIComponent(hash)}`, { headers });
   if (!r.ok) { let msg = `HA HTTP ${r.status}`; try { const b = await r.json(); msg = b.error || msg; } catch {} throw { T: 'ERR', msg }; }
@@ -994,8 +1148,8 @@ async function startScan() {
   if (!allParsed.length) { notify('error', 'No valid IPs found'); return; }
   const seen = new Set();
   const ips = allParsed.filter(ip => seen.has(ip) ? false : (seen.add(ip), true));
-  vtKM = new KeyManager(S.keys.vt);
-  abuseKM = new KeyManager(S.keys.abuse);
+  vtKM = new KeyManager(effKeys('vt'));
+  abuseKM = new KeyManager(effKeys('abuse'));
   S.results = ips.map((ip, i) => ({ ip, idx: i, status: 'pending', done: false, vt: null, abuse: null, talos: null }));
   S.total = ips.length; S.processed = 0; S.startTime = Date.now();
   S.scanning = true; S.paused = false; S.stopped = false; S.page = 0;
@@ -1151,11 +1305,12 @@ function refreshPagination(total) {
   ctrl.appendChild(btn('»', pages-1, S.page >= pages-1));
 }
 function refreshKeyStatus() {
-  const vtC = vtKM?.count() || S.keys.vt.filter(k=>k.trim()).length;
-  const abuseC = abuseKM?.count() || S.keys.abuse.filter(k=>k.trim()).length;
+  const vtC = effKeys('vt').length;
+  const abuseC = effKeys('abuse').length;
   const parts = [];
   if (vtC) parts.push(`VT: ${vtC}`);
   if (abuseC) parts.push(`Abuse: ${abuseC}`);
+  if (AUTH.token) parts.unshift('🔐 ' + AUTH.email);
   document.getElementById('apiStatusMeta').textContent = parts.join(' · ') || 'No keys configured';
 }
 
@@ -1173,19 +1328,27 @@ function buildKeys(id, svc, count) {
   el.innerHTML = '';
   for (let i = 0; i < count; i++) {
     const val = S.keys[svc][i] || '';
+    const ro = AUTH.token && AUTH.editing === 'team' && !AUTH.canEditTeam;
     const d = document.createElement('div');
     d.className = 'key-row';
     d.innerHTML = `
       <span class="key-num">${i+1}</span>
       <span class="key-status ${val.trim() ? 'key-filled' : 'key-empty'}" id="ks-${svc}-${i}"></span>
-      <input type="password" class="key-input" id="k-${svc}-${i}" placeholder="Paste API key…" value="${esc(val)}" oninput="updateKey('${svc}',${i},this.value)">
+      <input type="password" class="key-input" id="k-${svc}-${i}" placeholder="${AUTH.token ? (AUTH.editing === 'team' ? 'Team key…' : 'Your key…') : 'Paste API key…'}" value="${esc(val)}" ${ro ? 'disabled' : ''} oninput="updateKey('${svc}',${i},this.value)">
       <button class="icon-btn" onclick="toggleVis('${svc}',${i})">👁</button>
-      <button class="icon-btn danger" onclick="clearKey('${svc}',${i})">✕</button>
+      <button class="icon-btn danger" ${ro ? 'disabled' : ''} onclick="clearKey('${svc}',${i})">✕</button>
     `;
     el.appendChild(d);
   }
 }
-function updateKey(svc, i, val) { S.keys[svc][i] = val; const dot = document.getElementById(`ks-${svc}-${i}`); if (dot) dot.className = 'key-status ' + (val.trim() ? 'key-filled' : 'key-empty'); saveSettings(); refreshKeyStatus(); flashSaved(); }
+function updateKey(svc, i, val) {
+  if (AUTH.token && AUTH.editing === 'team' && !AUTH.canEditTeam) return;
+  S.keys[svc][i] = val;
+  const dot = document.getElementById(`ks-${svc}-${i}`); if (dot) dot.className = 'key-status ' + (val.trim() ? 'key-filled' : 'key-empty');
+  if (AUTH.token) { AUTH.dirty[AUTH.editing] = true; vaultSaveSoon(); }
+  else { saveSettings(); flashSaved(); }
+  rebuildKeyManagers();
+}
 function flashSaved() { const el = document.getElementById('savedPulse'); if (!el) return; el.style.display = 'inline'; clearTimeout(flashSaved._t); flashSaved._t = setTimeout(() => { el.style.display = 'none'; }, 2000); }
 function clearKey(svc, i) { S.keys[svc][i] = ''; const el = document.getElementById(`k-${svc}-${i}`); if (el) el.value = ''; updateKey(svc, i, ''); }
 function toggleVis(svc, i) { const el = document.getElementById(`k-${svc}-${i}`); if (el) el.type = el.type === 'password' ? 'text' : 'password'; }
@@ -1193,7 +1356,14 @@ function toggleAllKeys() {
   S.showKeys = !S.showKeys;
   [['vt',4],['abuse',4],['mb',1],['otx',1],['ha',1],['malshare',1]].forEach(([svc, n]) => { for (let i = 0; i < n; i++) { const el = document.getElementById(`k-${svc}-${i}`); if (el) el.type = S.showKeys ? 'text' : 'password'; } });
 }
-function clearApiKeys() { if (!confirm('Clear all API keys?')) return; S.keys = { vt: ['','','',''], abuse: ['','','',''], mb: [''], otx: [''], malshare: [''], ha: [''] }; renderKeys(); saveSettings(); }
+function clearApiKeys() {
+  if (AUTH.token && AUTH.editing === 'team' && !AUTH.canEditTeam) { notify('error', 'Team keys are read-only for you'); return; }
+  const what = AUTH.token ? (AUTH.editing === 'team' ? 'all TEAM keys (affects everyone)' : 'all your personal keys') : 'all API keys';
+  if (!confirm(`Clear ${what}?`)) return;
+  for (const k of Object.keys(S.keys)) S.keys[k] = S.keys[k].map(() => '');
+  if (AUTH.token) { AUTH.dirty[AUTH.editing] = true; vaultSaveSoon(); } else saveSettings();
+  renderKeys(); rebuildKeyManagers();
+}
 
 // ── CSV IP ──
 let csvRows = null;
@@ -1327,7 +1497,7 @@ async function startHashScan() {
   HS.svc.circl = document.getElementById('svcCIRCL').checked;
   HS.svc.ha    = document.getElementById('svcHA').checked;
   HS.svc.ms    = document.getElementById('svcMS').checked;
-  vtKM = new KeyManager(S.keys.vt);
+  vtKM = new KeyManager(effKeys('vt'));
   const all = parseHashes(document.getElementById('hashInput').value);
   if (!all.length) { notify('error', 'No valid hashes'); return; }
   const seen = new Set();
@@ -1643,23 +1813,22 @@ function saveSettings() {
   S.svc.vt = document.getElementById('svcVT').checked;
   S.svc.abuse = document.getElementById('svcAbuse').checked;
   S.svc.talos = document.getElementById('svcTalos').checked;
-  try { localStorage.setItem('ipscn', JSON.stringify({ keys: S.keys, concurrency: S.concurrency, vtDelay: S.vtDelay, corsProxy: S.corsProxy, svc: S.svc })); } catch {}
+  try { if (!AUTH.token) sessionStorage.setItem('ipscn_tabkeys', JSON.stringify(tabKeys)); } catch {}
+  try { localStorage.setItem('ipscn', JSON.stringify({ concurrency: S.concurrency, vtDelay: S.vtDelay, corsProxy: S.corsProxy, svc: S.svc })); } catch {}
 }
 function saveHashSettings() {
   HS.concurrency = parseInt(document.getElementById('hashConcurrency').value);
   try { localStorage.setItem('hashscn', JSON.stringify({ concurrency: HS.concurrency, svc: HS.svc })); } catch {}
 }
 function loadSettings() {
+  S.keys = tabKeys;
   try {
     const d = JSON.parse(localStorage.getItem('ipscn') || '{}');
-    if (d.keys) {
-      S.keys.vt = (d.keys.vt || []).slice(0,4).concat(['','','','']).slice(0,4);
-      S.keys.abuse = (d.keys.abuse || []).slice(0,4).concat(['','','','']).slice(0,4);
-      S.keys.mb = (d.keys.mb || ['']).slice(0,1);
-      S.keys.otx = (d.keys.otx || ['']).slice(0,1);
-      S.keys.malshare = (d.keys.malshare || ['']).slice(0,1);
-      S.keys.ha = (d.keys.ha || ['']).slice(0,1);
-    }
+    let tk = null; try { tk = JSON.parse(sessionStorage.getItem('ipscn_tabkeys') || 'null'); } catch {}
+    // migrate: keys used to be saved in localStorage — move them to this tab only and wipe them from disk
+    if (d.keys) { if (!tk) tk = d.keys; delete d.keys; localStorage.setItem('ipscn', JSON.stringify(d)); }
+    tabKeys = shapeKeys(tk); S.keys = tabKeys;
+    try { sessionStorage.setItem('ipscn_tabkeys', JSON.stringify(tabKeys)); } catch {}
     if (d.concurrency) { S.concurrency = d.concurrency; document.getElementById('concurrency').value = d.concurrency; }
     if (d.vtDelay) { S.vtDelay = d.vtDelay; document.getElementById('vtDelay').value = d.vtDelay; }
     S.corsProxy = d.corsProxy || 'https://ip-reputation-scanner-avl5.onrender.com';
@@ -1754,9 +1923,8 @@ document.addEventListener('DOMContentLoaded', () => {
   renderKeys();
   updateIPCount();
   updateHashCount();
-  vtKM = new KeyManager(S.keys.vt);
-  abuseKM = new KeyManager(S.keys.abuse);
-  refreshKeyStatus();
+  rebuildKeyManagers();
+  authInit();
   if (IS_LOCAL) notify('success', '🟢 Proxy active');
 });
 </script>

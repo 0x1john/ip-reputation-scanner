@@ -35,6 +35,8 @@ const BREVO_KEY   = envClean('BREVO_API_KEY');
 const RESEND_KEY  = envClean('RESEND_API_KEY');
 const FROM_EMAIL  = envClean('OTP_FROM_EMAIL') || SMTP_USER;
 const FROM_NAME   = process.env.OTP_FROM_NAME || 'SOC Threat Scanner';
+// Extra individual addresses allowed besides @DOMAIN (e.g. the owner's account)
+const ALLOWED_EMAILS = envClean('ALLOWED_EMAILS').toLowerCase().split(',').filter(Boolean);
 const TEAM_ADMINS = (process.env.TEAM_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 
 const MAILER = SMTP_USER && SMTP_PASS ? 'smtp' : BREVO_KEY && FROM_EMAIL ? 'brevo' : RESEND_KEY && FROM_EMAIL ? 'resend' : null;
@@ -65,7 +67,8 @@ function normEmail(e) { return String(e || '').trim().toLowerCase(); }
 function emailAllowed(e) {
   if (e.length > 254) return false;
   const m = /^([a-z0-9._%+-]+)@([a-z0-9.-]+)$/.exec(e);
-  return !!m && m[2] === DOMAIN && !m[1].startsWith('.') && !m[1].includes('..');
+  if (!m || m[1].startsWith('.') || m[1].includes('..')) return false;
+  return m[2] === DOMAIN || ALLOWED_EMAILS.includes(e);
 }
 function clientIp(req) {
   return String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
@@ -216,7 +219,7 @@ async function handle(req, u, send) {
     if (p === '/api/auth/request-otp' && req.method === 'POST') {
       const { email: raw } = await readJson(req);
       const email = normEmail(raw);
-      if (!emailAllowed(email)) { send(403, { error: `Only @${DOMAIN} addresses can sign in` }); return true; }
+      if (!emailAllowed(email)) { send(403, { error: `Only @${DOMAIN} addresses (or approved accounts) can sign in` }); return true; }
       if (ipLimited(clientIp(req))) { send(429, { error: 'Too many requests — try again later' }); return true; }
       const prevRec = await kvGet(otpPath(email)).catch(() => null);
       const prev = prevRec && prevRec.value;

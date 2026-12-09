@@ -284,10 +284,24 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
       </div>
       <div class="api-service-block">
         <div class="api-service-head">
-          <div class="api-service-name" style="color:#fca5a5"><span class="dot-indicator" style="background:#fca5a5"></span>abuse.ch (MB + TF)</div>
+          <div class="api-service-name" style="color:#fca5a5"><span class="dot-indicator" style="background:#fca5a5"></span>abuse.ch Auth-Key (MalwareBazaar + ThreatFox)</div>
           <div style="display:flex;gap:6px;align-items:center"><span class="api-limit-badge">free</span><a href="https://auth.abuse.ch/" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a></div>
         </div>
         <div id="mb-keys"></div>
+      </div>
+      <div class="api-service-block">
+        <div class="api-service-head">
+          <div class="api-service-name" style="color:#60a5fa"><span class="dot-indicator" style="background:#60a5fa"></span>OPSWAT MetaDefender</div>
+          <div style="display:flex;gap:6px;align-items:center"><span class="api-limit-badge">multi-AV · free</span><a href="https://id.opswat.com/register" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a></div>
+        </div>
+        <div id="md-keys"></div>
+      </div>
+      <div class="api-service-block">
+        <div class="api-service-head">
+          <div class="api-service-name" style="color:#34d399"><span class="dot-indicator" style="background:#34d399"></span>Kaspersky OpenTIP</div>
+          <div style="display:flex;gap:6px;align-items:center"><span class="api-limit-badge">free</span><a href="https://opentip.kaspersky.com/token" target="_blank" class="link-btn" style="font-size:0.62rem">↗ Get Key</a></div>
+        </div>
+        <div id="kt-keys"></div>
       </div>
       <div class="api-service-block">
         <div class="api-service-head">
@@ -445,6 +459,8 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
       </div>
       <div class="controls-divider"></div>
       <label class="svc-toggle active" id="lbl-vth" title="Uses your VirusTotal key(s) from the API Keys panel — free keys allow 4 lookups/min each"><input type="checkbox" id="svcVTH" checked onchange="updateHashSvcToggle()"> VirusTotal</label>
+      <label class="svc-toggle active" id="lbl-md" title="OPSWAT MetaDefender multi-AV (free key)"><input type="checkbox" id="svcMD" checked onchange="updateHashSvcToggle()"> MetaDefender</label>
+      <label class="svc-toggle active" id="lbl-kt" title="Kaspersky OpenTIP (free key)"><input type="checkbox" id="svcKT" checked onchange="updateHashSvcToggle()"> Kaspersky</label>
       <label class="svc-toggle active" id="lbl-mb"><input type="checkbox" id="svcMB" checked onchange="updateHashSvcToggle()"> MalwareBazaar</label>
       <label class="svc-toggle active" id="lbl-tf"><input type="checkbox" id="svcTF" checked onchange="updateHashSvcToggle()"> ThreatFox</label>
       <label class="svc-toggle active" id="lbl-otx"><input type="checkbox" id="svcOTX" checked onchange="updateHashSvcToggle()"> OTX</label>
@@ -457,6 +473,7 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
       </div>
     </div>
     <div class="progress-section" id="hashProgressSection">
+      <div id="hashCoverage" style="font-size:0.72rem;color:var(--text-muted);margin-bottom:6px"></div>
       <div class="progress-meta"><span id="hashProgressText">0 / 0</span><span id="hashEtaText"></span></div>
       <div class="progress-track"><div class="progress-fill" id="hashProgressFill" style="width:0%"></div></div>
     </div>
@@ -511,7 +528,7 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
 const IS_LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
 const S = {
-  keys: { vt: ['','','',''], abuse: ['','','',''], mb: [''], otx: [''], malshare: [''], ha: [''] },
+  keys: { vt: ['','','',''], abuse: ['','','',''], mb: [''], otx: [''], malshare: [''], ha: [''], md: [''], kt: [''] },
   corsProxy: 'https://ip-reputation-scanner-avl5.onrender.com',
   results: [], scanning: false, paused: false, stopped: false,
   concurrency: 30, vtDelay: 15000,
@@ -526,7 +543,7 @@ const S = {
 const HS = {
   results: [], scanning: false, stopped: false,
   concurrency: 4,
-  svc: { vt: true, mb: true, tf: true, otx: true, circl: true, ha: true, ms: true },
+  svc: { vt: true, md: true, kt: true, mb: true, tf: true, otx: true, circl: true, ha: true, ms: true },
   sortKey: 'status', sortDir: 1,
   filter: 'all', search: '',
   page: 0, pageSize: 100,
@@ -534,7 +551,7 @@ const HS = {
 };
 
 // ═══ KEY SETS / TEAM VAULT ═══
-const KEY_SHAPE = { vt: 4, abuse: 4, mb: 1, otx: 1, malshare: 1, ha: 1 };
+const KEY_SHAPE = { vt: 4, abuse: 4, mb: 1, otx: 1, malshare: 1, ha: 1, md: 1, kt: 1 };
 function blankKeys() { const o = {}; for (const [k, n] of Object.entries(KEY_SHAPE)) o[k] = Array(n).fill(''); return o; }
 function shapeKeys(src) { const o = blankKeys(); for (const [k, n] of Object.entries(KEY_SHAPE)) for (let i = 0; i < n; i++) o[k][i] = (src && Array.isArray(src[k]) && typeof src[k][i] === 'string') ? src[k][i] : ''; return o; }
 const AUTH = { token: null, email: null, canEditTeam: false, personal: blankKeys(), team: blankKeys(), editing: 'personal', dirty: {}, enabled: null };
@@ -883,8 +900,12 @@ async function circlFetch(hash) {
   const d = await r.json();
   if (d.known_good === false) return { known_good: false, missing: true };
   const pc = d.ProductCode || {};
+  const knownMal = d.KnownMalicious || null;              // hashlookup cross-references malware repos (e.g. malshare.com)
+  const trust = typeof d['hashlookup:trust'] === 'number' ? d['hashlookup:trust'] : null;
   return {
-    known_good: true,
+    known_good: !knownMal,
+    known_malicious: knownMal,
+    trust,
     productName: (typeof pc === 'object' ? pc.ProductName : null) || null,
     productVersion: (typeof pc === 'object' ? pc.ProductVersion : null) || null,
     applicationType: (typeof pc === 'object' ? pc.ApplicationType : null) || null,
@@ -894,6 +915,28 @@ async function circlFetch(hash) {
     opSystem: d.OpSystemCode?.OpSystemName || null,
     source: d.source || 'NSRL',
   };
+}
+
+// Sources that need a key: skip the request entirely when none is set (no fake "errors")
+const NEEDS_KEY = { mb: 'abuse.ch Auth-Key', tf: 'abuse.ch Auth-Key', ha: 'Hybrid Analysis key', ms: 'MalShare key', md: 'MetaDefender key', kt: 'OpenTIP key' };
+const KEY_OF = { mb: 'mb', tf: 'mb', ha: 'ha', ms: 'malshare', md: 'md', kt: 'kt' };
+function hasKeyFor(svc) { return !KEY_OF[svc] || effKeys(KEY_OF[svc]).length > 0; }
+async function keyedJson(path, header, svc) {
+  const key = effKeys(KEY_OF[svc])[0] || '';
+  const r = await fetch(`${proxyBase()}${path}`, { headers: { [header]: key } });
+  let d = {}; try { d = await r.json(); } catch {}
+  if (!r.ok) throw { T: 'ERR', msg: d.error || `HTTP ${r.status}` };
+  return d;
+}
+async function mdFetch(hash) {
+  const d = await keyedJson(`/api/md?hash=${encodeURIComponent(hash)}`, 'x-md-key', 'md');
+  if (d.missing) return { missing: true };
+  return d;   // { detected, total, verdict, threatName, family, engines[], fileType, name, size, scanTime }
+}
+async function ktFetch(hash) {
+  const d = await keyedJson(`/api/kt?hash=${encodeURIComponent(hash)}`, 'x-kt-key', 'kt');
+  if (d.missing) return { missing: true };
+  return d;   // { zone: Red|Yellow|Green|Grey, status, detections[], fileType, size, firstSeen, ... }
 }
 
 async function malshareFetch(hash) {
@@ -976,8 +1019,14 @@ function buildDescription(r) {
     parts.push(d);
   }
 
+  // 0b. MetaDefender multi-AV + Kaspersky OpenTIP
+  const md = r.md || {}, kt = r.kt || {};
+  if (mdOK(r)) parts.push(`MetaDefender ${md.detected}/${md.total}` + (md.threatName ? ` — ${md.threatName}` : '') + (md.fileType ? ` — ${md.fileType}` : ''));
+  if (kt && !kt.err && !kt.missing && kt.zone) parts.push(`Kaspersky: ${kt.zone} zone` + (kt.status ? ` (${kt.status})` : '') + ((kt.detections || []).length ? ` — ${kt.detections.slice(0, 2).join(', ')}` : ''));
+  if (circl.known_malicious) parts.push(`CIRCL hashlookup: listed as known malicious (${circl.known_malicious})`);
+
   // 1. NSRL known-good — most authoritative identity
-  if (circl.known_good) {
+  if (circl.known_good && !circl.missing) {
     const name = circl.productName || circl.packageName || circl.fileName || 'known software';
     let d = 'Known-good software';
     if (circl.productName) d += `: ${circl.productName}`;
@@ -1322,6 +1371,8 @@ function renderKeys() {
   buildKeys('otx-keys', 'otx', 1);
   buildKeys('ha-keys', 'ha', 1);
   buildKeys('malshare-keys', 'malshare', 1);
+  buildKeys('md-keys', 'md', 1);
+  buildKeys('kt-keys', 'kt', 1);
   refreshKeyStatus();
 }
 function buildKeys(id, svc, count) {
@@ -1355,7 +1406,7 @@ function clearKey(svc, i) { S.keys[svc][i] = ''; const el = document.getElementB
 function toggleVis(svc, i) { const el = document.getElementById(`k-${svc}-${i}`); if (el) el.type = el.type === 'password' ? 'text' : 'password'; }
 function toggleAllKeys() {
   S.showKeys = !S.showKeys;
-  [['vt',4],['abuse',4],['mb',1],['otx',1],['ha',1],['malshare',1]].forEach(([svc, n]) => { for (let i = 0; i < n; i++) { const el = document.getElementById(`k-${svc}-${i}`); if (el) el.type = S.showKeys ? 'text' : 'password'; } });
+  [['vt',4],['abuse',4],['mb',1],['otx',1],['ha',1],['malshare',1],['md',1],['kt',1]].forEach(([svc, n]) => { for (let i = 0; i < n; i++) { const el = document.getElementById(`k-${svc}-${i}`); if (el) el.type = S.showKeys ? 'text' : 'password'; } });
 }
 function clearApiKeys() {
   if (AUTH.token && AUTH.editing === 'team' && !AUTH.canEditTeam) { notify('error', 'Team keys are read-only for you'); return; }
@@ -1419,79 +1470,144 @@ function updateMinAbuse() { const v = parseInt(document.getElementById('minAbuse
 // ═══ HASH SCAN ═══
 // VirusTotal-style detection: "X / Y" = engines (or intel sources) that flagged the file / those that checked it
 function vtOK(r) { const v = r.vt; return !!(v && !v.err && !v.missing && v.tot > 0); }
+function mdOK(r) { const m = r.md; return !!(m && !m.err && !m.missing && m.total > 0); }
+const okSrc = x => x && !x.err;
+// Every enabled source, with whether it answered (for coverage)
+function sourceStates(r) {
+  const list = [['vt','VirusTotal',r.vt],['md','MetaDefender',r.md],['kt','Kaspersky',r.kt],['mb','MalwareBazaar',r.mb],['tf','ThreatFox',r.tf],
+    ['otx','OTX',r.otx],['circl','CIRCL hashlookup',r.circl],['ha','Hybrid Analysis',r.ha],['ms','MalShare',r.malshare]];
+  return list.filter(([k]) => HS.svc[k]).map(([k, name, v]) => ({ k, name, v, answered: okSrc(v), nokey: !!(v && v.nokey), err: v && v.err }));
+}
+// Reputation signals from non-AV intel sources
+function intelChecks(r) {
+  const c = [];
+  if (HS.svc.kt && okSrc(r.kt) && !r.kt.missing) {
+    const z = (r.kt.zone || '').toLowerCase();
+    c.push({ engine: 'Kaspersky OpenTIP', hit: z === 'red' || z === 'yellow', strong: z === 'red', good: z === 'green',
+      result: (r.kt.detections || [])[0] || r.kt.status || r.kt.zone });
+  } else if (HS.svc.kt && okSrc(r.kt)) c.push({ engine: 'Kaspersky OpenTIP', hit: false });
+  if (HS.svc.mb && okSrc(r.mb))    c.push({ engine: 'MalwareBazaar', hit: !r.mb.missing, strong: !r.mb.missing, result: r.mb.family || (r.mb.missing ? null : 'malware sample') });
+  if (HS.svc.tf && okSrc(r.tf))    c.push({ engine: 'ThreatFox', hit: (r.tf.ioc_count || 0) > 0, strong: (r.tf.ioc_count || 0) > 0, result: r.tf.family ? `${r.tf.family} (${r.tf.ioc_count} IOC)` : null });
+  if (HS.svc.otx && okSrc(r.otx))  c.push({ engine: 'AlienVault OTX', hit: (r.otx.pulse_count || 0) > 0, result: r.otx.pulse_count ? `${r.otx.pulse_count} pulses` : null });
+  if (HS.svc.ha && okSrc(r.ha)) {
+    const vd = (r.ha.verdict || '').toLowerCase();
+    c.push({ engine: 'Hybrid Analysis', hit: !r.ha.missing && (vd.includes('malicious') || vd.includes('suspicious')), strong: vd.includes('malicious'), good: vd.includes('no specific threat') || vd.includes('whitelisted'), result: r.ha.verdict });
+  }
+  if (HS.svc.ms && okSrc(r.malshare)) c.push({ engine: 'MalShare', hit: !r.malshare.missing, result: r.malshare.fileType || (r.malshare.missing ? null : 'in malware repository') });
+  if (HS.svc.circl && okSrc(r.circl)) {
+    const km = r.circl.known_malicious;
+    c.push({ engine: 'CIRCL hashlookup', hit: !!km, strong: !!km, good: !!r.circl.known_good && !r.circl.missing,
+      result: km ? `known malicious (${km})` : r.circl.known_good && !r.circl.missing ? 'known software (NSRL)' : null });
+  }
+  return c;
+}
+// VirusTotal-style ring: AV engines first (VT, then MetaDefender), else intel sources
 function calcDetection(r) {
+  const intel = intelChecks(r);
+  const hits = intel.filter(c => c.hit);
+  const states = sourceStates(r);
+  const answered = states.filter(x => x.answered).length;
+  const cov = { answered, enabled: states.length, unavailable: states.filter(x => !x.answered && x.v).map(x => `${x.name}: ${x.nokey ? 'no key' : x.err}`) };
+  const base = { intelHits: hits, strong: hits.some(c => c.strong), knownGood: intel.some(c => c.good), cov };
+  const label = (r.vt && r.vt.label) || (r.md && (r.md.threatName || r.md.family)) || (r.kt && (r.kt.detections || [])[0]) || (r.mb && r.mb.family) || (r.tf && r.tf.family) || (r.ha && r.ha.vxFamily) || ((r.otx && r.otx.malwareFamilies) || [])[0] || null;
   if (vtOK(r)) {
     const v = r.vt;
-    return { src: 'vt', flagged: v.mal, sus: v.sus, total: v.tot, label: v.label, rep: v.rep, engines: v.engines,
-      ratio: v.tot ? v.mal / v.tot : 0, sortKey: 1000 + v.mal * 10 + v.sus };
+    return { ...base, src: 'vt', srcName: 'VirusTotal', flagged: v.mal, sus: v.sus, total: v.tot, label, rep: v.rep, engines: v.engines, sortKey: 100000 + v.mal * 100 + v.sus * 10 + hits.length };
   }
-  const checks = [];
-  const ok = x => x && !x.err;
-  if (HS.svc.mb && ok(r.mb))       checks.push({ engine: 'MalwareBazaar', hit: !r.mb.missing, result: r.mb.family || (r.mb.missing ? null : 'known sample'), strong: true });
-  if (HS.svc.tf && ok(r.tf))       checks.push({ engine: 'ThreatFox', hit: (r.tf.ioc_count || 0) > 0, result: r.tf.family ? `${r.tf.family} (${r.tf.ioc_count} IOC)` : null, strong: true });
-  if (HS.svc.otx && ok(r.otx))     checks.push({ engine: 'AlienVault OTX', hit: (r.otx.pulse_count || 0) > 0, result: r.otx.pulse_count ? `${r.otx.pulse_count} pulses` : null });
-  if (HS.svc.ha && ok(r.ha)) {
-    const vd = (r.ha.verdict || '').toLowerCase();
-    checks.push({ engine: 'Hybrid Analysis', hit: !r.ha.missing && (vd.includes('malicious') || vd.includes('suspicious')), result: r.ha.verdict, strong: vd.includes('malicious') });
+  if (mdOK(r)) {
+    const m = r.md;
+    return { ...base, src: 'md', srcName: 'MetaDefender', flagged: m.detected, sus: 0, total: m.total, label, rep: null, engines: m.engines || [], sortKey: 100000 + m.detected * 100 + hits.length };
   }
-  if (HS.svc.ms && ok(r.malshare)) checks.push({ engine: 'MalShare', hit: !r.malshare.missing, result: r.malshare.fileType || (r.malshare.missing ? null : 'in malware repo') });
-  if (HS.svc.circl && ok(r.circl)) checks.push({ engine: 'NSRL (CIRCL)', hit: false, good: !!r.circl.known_good, result: r.circl.known_good ? 'known-good' : null });
-  if (!checks.length) return null;
-  const hits = checks.filter(c => c.hit);
-  const label = (r.mb && r.mb.family) || (r.tf && r.tf.family) || (r.ha && r.ha.vxFamily) || ((r.otx && r.otx.malwareFamilies) || [])[0] || null;
-  return { src: 'intel', flagged: hits.length, sus: 0, total: checks.length, label, rep: null,
-    engines: hits.map(c => ({ engine: c.engine, category: c.strong ? 'malicious' : 'suspicious', result: c.result })),
-    strong: hits.some(c => c.strong), knownGood: checks.some(c => c.good),
-    ratio: hits.length / checks.length, sortKey: hits.length * 10 };
+  if (!intel.length) return answered ? { ...base, src: 'none', srcName: 'No data', flagged: 0, sus: 0, total: 0, label, engines: [], sortKey: -1 } : null;
+  return { ...base, src: 'intel', srcName: 'Intel sources', flagged: hits.length, sus: 0, total: intel.length, label, rep: null,
+    engines: hits.map(c => ({ engine: c.engine, category: c.strong ? 'malicious' : 'suspicious', result: c.result })), sortKey: hits.length * 100 + (hits.some(c => c.strong) ? 50 : 0) };
 }
 
+// Verdict = all evidence combined (AV engines + intel), VirusTotal-style thresholds
 function hashStatus(res) {
-  const vt = res.vt;
-  const sources = [HS.svc.vt && vt, HS.svc.mb && res.mb, HS.svc.tf && res.tf, HS.svc.otx && res.otx, HS.svc.circl && res.circl, HS.svc.ha && res.ha, HS.svc.ms && res.malshare].filter(Boolean);
-  if (!sources.some(s => !s.err)) return 'error';
-  const intel = (() => { const v = res.vt; res.vt = null; const d = calcDetection(res); res.vt = v; return d; })();
-  const strongIntel = !!(intel && intel.strong);
-  const vtMal = vtOK(res) ? vt.mal : 0, vtSus = vtOK(res) ? vt.sus : 0;
-  if (vtMal >= 3 || strongIntel) return 'malicious';
-  if (res.circl?.known_good && vtMal === 0) return 'clean';
-  if (vtMal >= 1 || vtSus >= 1 || (intel && intel.flagged > 0)) return 'suspicious';
-  if (vtOK(res)) return 'clean';   // scanned by VT vendors, nothing flagged
-  return 'unknown';
+  const states = sourceStates(res);
+  if (!states.some(x => x.answered)) return 'error';
+  const det = calcDetection(res);
+  const vtMal = vtOK(res) ? res.vt.mal : 0, vtSus = vtOK(res) ? res.vt.sus : 0;
+  const mdMal = mdOK(res) ? res.md.detected : 0;
+  const avMal = Math.max(vtMal, mdMal);
+  const avScanned = vtOK(res) || mdOK(res);
+  if (avMal >= 3 || det.strong) return 'malicious';
+  if (avMal >= 1 || vtSus >= 1 || det.intelHits.length) return 'suspicious';
+  if (avScanned || det.knownGood) return 'clean';
+  return 'unknown';   // not seen by any source that answered
 }
 
 function detColor(det) {
-  if (!det) return 'var(--text-dim)';
-  if (det.src === 'vt') return det.flagged >= 3 ? '#f87171' : (det.flagged >= 1 || det.sus >= 1) ? '#fbbf24' : '#34d399';
+  if (!det || det.src === 'none') return 'var(--text-dim)';
+  if (det.src === 'vt' || det.src === 'md') {
+    if (det.flagged >= 3 || det.strong) return '#f87171';
+    if (det.flagged >= 1 || det.sus >= 1 || det.intelHits.length) return '#fbbf24';
+    return '#34d399';
+  }
   if (det.strong) return '#f87171';
   if (det.flagged) return '#fbbf24';
-  return det.knownGood ? '#34d399' : 'var(--text-muted)';
+  return det.knownGood ? '#34d399' : 'var(--text-dim)';
 }
 
+function skipNoKey(svc) { return { err: `needs ${NEEDS_KEY[svc]}`, nokey: true }; }
 async function scanHashRes(hash, res) {
   res.status = 'scanning';
   renderHashRow(res.idx);
-  const tasks = [];
-  if (HS.svc.mb)    tasks.push(mbFetch(hash).then(v => res.mb = v).catch(e => res.mb = { err: e.msg || 'MB error' }));
-  if (HS.svc.tf)    tasks.push(tfFetch(hash).then(v => res.tf = v).catch(e => res.tf = { err: e.msg || 'TF error' }));
-  if (HS.svc.circl) tasks.push(circlFetch(hash).then(v => res.circl = v).catch(e => res.circl = { err: e.msg || 'CIRCL error' }));
-  if (HS.svc.otx)   tasks.push(otxFetch(hash).then(v => res.otx = v).catch(e => res.otx = { err: e.msg || 'OTX error' }));
-  if (HS.svc.ha)    tasks.push(haFetch(hash).then(v => res.ha = v).catch(e => res.ha = { err: e.msg || 'HA error' }));
-  if (HS.svc.ms)    tasks.push(malshareFetch(hash).then(v => res.malshare = v).catch(e => res.malshare = { err: e.msg || 'MalShare error' }));
-  const vtTask = HS.svc.vt ? (res.vtPending = true, vtHashLookup(hash).then(v => res.vt = v).catch(e => res.vt = { err: e.msg || 'VT error' })) : null;
-  await Promise.all(tasks);
-  if (vtTask) {
-    res.status = hashStatus(res);   // show intel results while VT (rate-limited) is pending
-    renderHashRow(res.idx);
-    await vtTask;
-    res.vtPending = false;
+  const run = (svc, field, fn, label) => {
+    if (!HS.svc[svc]) return null;
+    if (!hasKeyFor(svc)) { res[field] = skipNoKey(svc); return null; }
+    return fn(hash).then(v => res[field] = v).catch(e => res[field] = { err: e.msg || `${label} error` });
+  };
+  const tasks = [
+    run('md', 'md', mdFetch, 'MetaDefender'), run('kt', 'kt', ktFetch, 'OpenTIP'),
+    run('mb', 'mb', mbFetch, 'MB'), run('tf', 'tf', tfFetch, 'TF'), run('circl', 'circl', circlFetch, 'CIRCL'),
+    run('otx', 'otx', otxFetch, 'OTX'), run('ha', 'ha', haFetch, 'HA'), run('ms', 'malshare', malshareFetch, 'MalShare'),
+  ].filter(Boolean);
+  if (HS.svc.vt) {
+    if (!vtKM || !vtKM.count()) res.vt = { err: 'No VT key', nokey: true };
+    else { res.vtPending = true; HS.vtQueue.push(res); pumpVT(); }
   }
+  await Promise.all(tasks);
   res.status = hashStatus(res);
-  res.done = true;
+  res.done = !res.vtPending;
   renderHashRow(res.idx);
 }
+// VirusTotal runs separately (rate-limited) so it never blocks the fast sources
+function pumpVT() {
+  const want = Math.max(1, Math.min(vtKM.count(), 4));
+  while (HS.vtWorkers < want && HS.vtQueue.length) {
+    HS.vtWorkers++;
+    (async () => {
+      while (HS.vtQueue.length && !HS.stopped) {
+        const res = HS.vtQueue.shift();
+        res.vt = await vtHashLookup(res.hash).catch(e => ({ err: e.msg || 'VT error' }));
+        res.vtPending = false; res.done = true;
+        if (res.status !== 'scanning') res.status = hashStatus(res);
+        HS.vtDone++;
+        renderHashRow(res.idx); refreshHashStats(); refreshHashProgress();
+      }
+      HS.vtWorkers--;
+      if (HS.stopped) HS.vtQueue.forEach(r => { r.vtPending = false; r.vt = r.vt || { err: 'Stopped' }; renderHashRow(r.idx); });
+      if (!HS.vtWorkers && HS.vtResolve) { const f = HS.vtResolve; HS.vtResolve = null; f(); }
+    })();
+  }
+}
+function coverageNotice() {
+  const names = { vt: 'VirusTotal', md: 'MetaDefender', kt: 'Kaspersky OpenTIP', mb: 'MalwareBazaar', tf: 'ThreatFox', ha: 'Hybrid Analysis', ms: 'MalShare' };
+  const missing = Object.keys(names).filter(k => HS.svc[k] && (k === 'vt' ? !effKeys('vt').length : !hasKeyFor(k)));
+  const active = Object.keys(HS.svc).filter(k => HS.svc[k] && !missing.includes(k));
+  const el = document.getElementById('hashCoverage');
+  el.innerHTML = `Sources active: <b style="color:var(--text)">${active.length}</b>` +
+    (missing.length ? ` · <span style="color:#fbbf24">skipped (no key): ${missing.map(k => names[k]).join(', ')}</span> — add free keys in <a href="#" onclick="openAPIPanel();return false" style="color:#60a5fa">API Keys</a> for accurate verdicts` : ' · all sources configured');
+  return missing.map(k => names[k]);
+}
+function openAPIPanel() { const b = document.getElementById('apiBody'); if (b.classList.contains('closed')) toggleAPI(); document.getElementById('apiCard').scrollIntoView({ behavior: 'smooth' }); }
 
 async function startHashScan() {
   HS.svc.vt    = document.getElementById('svcVTH').checked;
+  HS.svc.md    = document.getElementById('svcMD').checked;
+  HS.svc.kt    = document.getElementById('svcKT').checked;
   HS.svc.mb    = document.getElementById('svcMB').checked;
   HS.svc.tf    = document.getElementById('svcTF').checked;
   HS.svc.otx   = document.getElementById('svcOTX').checked;
@@ -1503,9 +1619,10 @@ async function startHashScan() {
   if (!all.length) { notify('error', 'No valid hashes'); return; }
   const seen = new Set();
   const hashes = all.filter(h => seen.has(h) ? false : (seen.add(h), true));
-  HS.results = hashes.map((h, i) => ({ idx: i, hash: h, hashType: hashType(h), status: 'pending', vt: null, mb: null, tf: null, otx: null, circl: null, ha: null, malshare: null, done: false }));
+  HS.results = hashes.map((h, i) => ({ idx: i, hash: h, hashType: hashType(h), status: 'pending', vt: null, md: null, kt: null, mb: null, tf: null, otx: null, circl: null, ha: null, malshare: null, done: false }));
   HS.total = hashes.length; HS.processed = 0; HS.startTime = Date.now();
   HS.scanning = true; HS.stopped = false; HS.page = 0;
+  HS.vtQueue = []; HS.vtWorkers = 0; HS.vtDone = 0; HS.vtResolve = null;
   document.getElementById('btnHashStart').disabled = true;
   document.getElementById('btnHashStop').disabled = false;
   document.getElementById('btnHashCSV').disabled = false;
@@ -1513,7 +1630,8 @@ async function startHashScan() {
   show('hashProgressSection'); show('hashStatsRow'); show('hashResultsCard');
   renderHashRows(); refreshHashStats();
   notify('info', `Hash scan: ${hashes.length} · workers: ${HS.concurrency}`);
-  if (HS.svc.vt && !vtKM.count()) notify('error', 'No VirusTotal key — detection ratio will use the free intel sources only. Add a VT key under API Keys for vendor scores.');
+  const skipped = coverageNotice();
+  if (skipped.length) notify('error', `No key for: ${skipped.join(', ')} — those sources are skipped. Add free keys under API Keys for accurate verdicts.`);
   else if (HS.svc.vt) { const per = Math.ceil(hashes.length / vtKM.count()) * (S.vtDelay / 1000); if (per > 60) notify('info', `VirusTotal: ${vtKM.count()} key(s) · ~${Math.ceil(per / 60)} min for vendor scores (free tier 4/min/key)`); }
   const queue = hashes.map((h, idx) => ({ h, idx }));
   await Promise.all(Array.from({ length: HS.concurrency }, async () => {
@@ -1525,6 +1643,10 @@ async function startHashScan() {
       refreshHashProgress();
     }
   }));
+  if (HS.vtWorkers || HS.vtQueue.length) {   // fast sources done — wait for the VirusTotal queue
+    refreshHashProgress();
+    await new Promise(res => { HS.vtResolve = res; if (!HS.vtWorkers) pumpVT(); });
+  }
   HS.scanning = false;
   document.getElementById('btnHashStart').disabled = false;
   document.getElementById('btnHashStop').disabled = true;
@@ -1586,11 +1708,14 @@ function fmtDate(sec) { if (!sec) return '—'; return new Date(sec * 1000).toIS
 
 function srcBadge(name, source) {
   if (!source) return `<span style="font-size:0.62rem;color:#4b5563">· ${name}</span>`;
-  if (source.nokey) return `<span style="font-size:0.62rem;color:#6b7280;cursor:help" title="Add a VirusTotal key in API Keys">· ${name} (no key)</span>`;
-  if (source.err) return `<span style="font-size:0.62rem;color:#ef4444;cursor:help" title="${esc(source.err)}">! ${name}</span>`;
-  if (source.missing) return `<span style="font-size:0.62rem;color:#6b7280" title="not found">· ${name}</span>`;
+  if (source.nokey) return `<span style="font-size:0.62rem;color:#6b7280;cursor:help" title="${esc(source.err || 'Add a key in API Keys')} — skipped">○ ${name} <i>no key</i></span>`;
+  if (source.err) return `<span style="font-size:0.62rem;color:#ef4444;cursor:help" title="${esc(source.err)}">! ${name} <i style="color:#9ca3af">${esc(String(source.err).slice(0, 22))}</i></span>`;
+  if (source.missing) return `<span style="font-size:0.62rem;color:#6b7280" title="Checked — hash not in this source">· ${name} not seen</span>`;
   let extra = '';
   if (source.tot > 0) extra = ` ${source.mal}/${source.tot}`;
+  else if (source.total > 0 && source.detected != null) extra = ` ${source.detected}/${source.total}`;
+  else if (source.zone) { const zc = { Red: '#f87171', Yellow: '#fbbf24', Green: '#34d399' }[source.zone] || '#9ca3af'; return `<span style="font-size:0.62rem;color:${zc}">✓ ${name} ${esc(source.zone)}</span>`; }
+  else if (source.known_malicious) return `<span style="font-size:0.62rem;color:#f87171" title="${esc(source.known_malicious)}">✓ ${name} known-bad</span>`;
   else if (source.ioc_count > 0) extra = ` (${source.ioc_count})`;
   else if (source.pulse_count > 0) extra = ` (${source.pulse_count})`;
   else if (source.family) extra = ' ✓';
@@ -1614,20 +1739,27 @@ function makeHashRow(r) {
     const frac = det.total ? Math.max(det.flagged / det.total, det.flagged ? 0.04 : 0) : 0;
     const arc = det.flagged ? `<circle class="arc" cx="23" cy="23" r="${R}" stroke="${dc}" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}"/>` : '';
     const eng = det.engines || [];
-    const tipLines = det.src === 'vt'
-      ? [`${det.flagged}/${det.total} security vendors flagged this file as malicious` + (det.sus ? ` (+${det.sus} suspicious)` : ''),
+    const av = det.src === 'vt' || det.src === 'md';
+    const ic = det.intelHits || [];
+    const tipLines = av
+      ? [`${det.srcName}: ${det.flagged}/${det.total} AV engines flagged this file` + (det.sus ? ` (+${det.sus} suspicious)` : ''),
          ...eng.slice(0, 25).map(e => `${e.category === 'malicious' ? '✕' : '⚠'} ${e.engine}: ${e.result || e.category}`),
-         eng.length > 25 ? `… +${eng.length - 25} more` : '']
-      : [`${det.flagged}/${det.total} threat-intel sources flagged this file` + (HS.svc.vt ? ' (no VirusTotal result)' : ''),
+         eng.length > 25 ? `… +${eng.length - 25} more` : '',
+         ic.length ? `Threat intel: ${ic.map(c => c.engine + (c.result ? ' (' + c.result + ')' : '')).join('; ')}` : '']
+      : det.src === 'none' ? ['No source had data on this hash']
+      : [`${det.flagged}/${det.total} threat-intel sources flagged this file (no AV-engine result)`,
          ...eng.map(e => `${e.category === 'malicious' ? '✕' : '⚠'} ${e.engine}${e.result ? ': ' + e.result : ''}`)];
-    const head = det.src === 'vt'
-      ? (det.flagged ? `${det.flagged} vendor${det.flagged > 1 ? 's' : ''} flagged` : (det.sus ? `${det.sus} suspicious` : 'No vendor flagged'))
-      : (det.flagged ? `${det.flagged} source${det.flagged > 1 ? 's' : ''} flagged` : (det.knownGood ? 'Known-good (NSRL)' : 'Not flagged'));
+    tipLines.push(`Coverage: ${det.cov.answered}/${det.cov.enabled} sources answered`, ...det.cov.unavailable.map(x => '  – ' + x));
+    const head = av
+      ? (det.flagged ? `${det.flagged} engine${det.flagged > 1 ? 's' : ''} flagged` : det.sus ? `${det.sus} suspicious` : ic.length ? `0 engines · ${ic.length} intel hit${ic.length > 1 ? 's' : ''}` : 'No engine flagged')
+      : det.src === 'none' ? 'Not seen anywhere'
+      : (det.flagged ? `${det.flagged} source${det.flagged > 1 ? 's' : ''} flagged` : det.knownGood ? 'Known-good software' : 'Not seen in intel');
     const meta = [];
     meta.push(`<span class="det-head" style="color:${dc}">${head}</span>`);
     if (det.label) meta.push(`<span class="det-label">${esc(det.label)}</span>`);
     if (det.src === 'vt' && det.rep != null) meta.push(`<span>Community: <b style="color:${det.rep < 0 ? '#f87171' : det.rep > 0 ? '#34d399' : 'var(--text-muted)'}">${det.rep > 0 ? '+' : ''}${det.rep}</b></span>`);
-    meta.push(`<span class="det-src">${det.src === 'vt' ? 'VirusTotal' : 'Intel sources'}${r.vtPending ? ' · VT <span class="spinner" style="width:8px;height:8px;border-width:1.5px;vertical-align:middle"></span>' : ''}</span>`);
+    const covColor = det.cov.answered <= 2 ? '#fbbf24' : 'var(--text-dim)';
+    meta.push(`<span class="det-src">${det.srcName} · <span style="color:${covColor}">${det.cov.answered}/${det.cov.enabled} sources</span>${r.vtPending ? ' · VT <span class="spinner" style="width:8px;height:8px;border-width:1.5px;vertical-align:middle"></span>' : ''}</span>`);
     tiCell = `<div class="det" title="${esc(tipLines.filter(Boolean).join('\n'))}">
       <div class="det-ring"><svg viewBox="0 0 46 46"><circle class="trk" cx="23" cy="23" r="${R}"/>${arc}</svg>
         <div class="det-num"><b style="color:${dc}">${det.flagged}</b><span>/ ${det.total}</span></div></div>
@@ -1637,6 +1769,8 @@ function makeHashRow(r) {
 
   const srcCell = `<div style="display:flex;flex-direction:column;gap:1px;line-height:1.35">
     ${HS.svc.vt || r.vt ? srcBadge('VT', r.vt) : ''}
+    ${HS.svc.md || r.md ? srcBadge('MD', r.md) : ''}
+    ${HS.svc.kt || r.kt ? srcBadge('KL', r.kt) : ''}
     ${srcBadge('MB', r.mb)}
     ${srcBadge('TF', r.tf)}
     ${srcBadge('OTX', r.otx)}
@@ -1646,7 +1780,8 @@ function makeHashRow(r) {
   </div>`;
 
   const vt = vtOK(r) ? r.vt : {};
-  const families = [...new Set([vt.label, mb.family, tf.family, ...(tf.families||[]), ...(otx.malwareFamilies||[]), ha.vxFamily].filter(Boolean))];
+  const md = r.md || {}, kt = r.kt || {};
+  const families = [...new Set([vt.label, md.threatName, md.family, ...((kt.detections) || []).slice(0,1), mb.family, tf.family, ...(tf.families||[]), ...(otx.malwareFamilies||[]), ha.vxFamily].filter(Boolean))];
   let threatCell = dash();
   if (families.length) {
     const c = r.status === 'malicious' ? '#f87171' : r.status === 'suspicious' ? '#fbbf24' : 'var(--text-muted)';
@@ -1654,7 +1789,7 @@ function makeHashRow(r) {
     threatCell = `<span style="color:${c};font-weight:600;font-size:0.73rem">${esc(families[0])}</span>`;
     if (families.length > 1) threatCell += `<div style="font-size:0.6rem;color:var(--text-dim);margin-top:2px">+ ${esc(families.slice(1,3).join(', '))}</div>`;
     if (actors) threatCell += `<div style="font-size:0.6rem;color:#a78bfa;margin-top:2px">🎭 ${esc(actors)}</div>`;
-  } else if (circl.known_good) {
+  } else if (circl.known_good && !circl.missing) {
     threatCell = `<span style="color:#34d399;font-size:0.72rem">${esc(circl.productName || circl.product || 'NSRL known-good')}</span>`;
   }
 
@@ -1664,12 +1799,12 @@ function makeHashRow(r) {
     ? `<div style="font-size:0.7rem;color:var(--text-muted);line-height:1.4;max-width:280px">${esc(desc)}</div>`
     : dash();
 
-  const fileType = vt.type || mb.fileType || ha.type || ms.fileType || (circl.fileName ? 'known-file' : null);
+  const fileType = vt.type || md.fileType || kt.fileType || mb.fileType || ha.type || ms.fileType || (circl.fileName ? 'known-file' : null);
   const typeCell = fileType ? `<span style="font-size:0.73rem;color:var(--text-muted)">${esc(fileType)}</span>` : dash();
-  const size = vt.size ?? mb.fileSize ?? ms.size ?? null;
+  const size = vt.size ?? md.size ?? kt.size ?? mb.fileSize ?? ms.size ?? null;
   const sizeCell = size ? `<span style="font-size:0.73rem;color:var(--text-muted)">${fmtSize(size)}</span>` : dash();
 
-  const tsList = [vt.firstSeen, mb.firstSeen, tf.firstSeen, otx.firstSeen, ms.firstSeen].filter(t => typeof t === 'number' && t > 0);
+  const tsList = [vt.firstSeen, toUnixSeconds(kt.firstSeen), mb.firstSeen, tf.firstSeen, otx.firstSeen, ms.firstSeen].filter(t => typeof t === 'number' && t > 0);
   const firstSeen = tsList.length ? Math.min(...tsList) : null;
   const fsCell = firstSeen ? `<span style="font-size:0.7rem;color:var(--text-muted)" title="${new Date(firstSeen*1000).toISOString()}">${fmtDate(firstSeen)}</span>` : dash();
 
@@ -1691,6 +1826,8 @@ function makeHashRow(r) {
 
   const links = `<div style="display:flex;gap:3px;flex-wrap:wrap">
     <a href="https://www.virustotal.com/gui/file/${r.hash}" target="_blank" class="link-btn">VT</a>
+    <a href="https://metadefender.com/results/hash/${r.hash}" target="_blank" class="link-btn">MD</a>
+    <a href="https://opentip.kaspersky.com/${r.hash}/" target="_blank" class="link-btn">KL</a>
     <a href="https://bazaar.abuse.ch/sample/${r.hash}/" target="_blank" class="link-btn">MB</a>
     <a href="https://threatfox.abuse.ch/browse.php?search=ioc:${r.hash}" target="_blank" class="link-btn">TF</a>
     <a href="https://otx.alienvault.com/indicator/file/${r.hash}" target="_blank" class="link-btn">OTX</a>
@@ -1723,7 +1860,9 @@ function refreshHashStats() {
 function refreshHashProgress(done = false) {
   const pct = HS.total ? Math.round(HS.processed / HS.total * 100) : 0;
   document.getElementById('hashProgressFill').style.width = pct + '%';
-  document.getElementById('hashProgressText').textContent = `${HS.processed} / ${HS.total}  (${pct}%)`;
+  const vtLeft = (HS.vtQueue?.length || 0) + (HS.vtWorkers || 0);
+  const vtTxt = HS.svc.vt && HS.vtDone + vtLeft > 0 ? `  ·  VirusTotal ${HS.vtDone}/${HS.vtDone + vtLeft}${HS.vtQueue?.length ? ` (~${Math.ceil(HS.vtQueue.length / Math.max(1, vtKM.count()) * S.vtDelay / 60000)} min left)` : ''}` : '';
+  document.getElementById('hashProgressText').textContent = `${HS.processed} / ${HS.total}  (${pct}%)${vtTxt}`;
   if (HS.startTime && HS.processed > 0) {
     const el = (Date.now() - HS.startTime) / 1000;
     const rate = HS.processed / el;
@@ -1785,13 +1924,14 @@ function loadHashSamples() {
 function copyVisibleHashes() { navigator.clipboard.writeText(getVisibleHashes().map(r => r.hash).join('\n')).then(() => notify('success', `${getVisibleHashes().length} copied`)); }
 
 function exportHashCSV() {
-  const cols = ['Hash','Type','Status','Detection','Detection_Source','VT_Malicious','VT_Suspicious','VT_Total','VT_ThreatLabel','VT_Community','VT_FileType','VT_Name','VT_FirstSeen','VT_Engines','Description','MB_Family','MB_FileName','MB_FileType','MB_FileSize','MB_FirstSeen','MB_Tags','MB_Delivery','TF_IoC_Count','TF_Family','TF_ThreatType','TF_Confidence','TF_FirstSeen','TF_Tags','TF_Reporter','OTX_PulseCount','OTX_MalwareFamilies','OTX_Adversaries','OTX_Tags','CIRCL_KnownGood','CIRCL_Product','CIRCL_Package','HA_Verdict','HA_Family','HA_Type','HA_ThreatScore','MS_FileName','MS_FileType','MS_Size'];
+  const cols = ['Hash','Type','Status','Detection','Detection_Source','Sources_Answered','MD_Detected','MD_Total','MD_Threat','KL_Zone','KL_Status','KL_Detections','CIRCL_KnownMalicious','VT_Malicious','VT_Suspicious','VT_Total','VT_ThreatLabel','VT_Community','VT_FileType','VT_Name','VT_FirstSeen','VT_Engines','Description','MB_Family','MB_FileName','MB_FileType','MB_FileSize','MB_FirstSeen','MB_Tags','MB_Delivery','TF_IoC_Count','TF_Family','TF_ThreatType','TF_Confidence','TF_FirstSeen','TF_Tags','TF_Reporter','OTX_PulseCount','OTX_MalwareFamilies','OTX_Adversaries','OTX_Tags','CIRCL_KnownGood','CIRCL_Product','CIRCL_Package','HA_Verdict','HA_Family','HA_Type','HA_ThreatScore','MS_FileName','MS_FileType','MS_Size'];
   const rows = HS.results.map(r => {
     const mb = r.mb || {}, tf = r.tf || {}, otx = r.otx || {}, circl = r.circl || {}, ms = r.malshare || {}, ha = r.ha || {};
     const det = calcDetection(r);
     const vt = vtOK(r) ? r.vt : {};
     return [
-      r.hash, r.hashType, r.status, det ? `${det.flagged}/${det.total}` : '', det?.src ?? '',
+      r.hash, r.hashType, r.status, det ? `${det.flagged}/${det.total}` : '', det?.srcName ?? '', det ? `${det.cov.answered}/${det.cov.enabled}` : '',
+      r.md?.detected ?? '', r.md?.total ?? '', r.md?.threatName ?? '', r.kt?.zone ?? '', r.kt?.status ?? '', (r.kt?.detections || []).join(';'), r.circl?.known_malicious ?? '',
       vt.mal ?? '', vt.sus ?? '', vt.tot ?? '', vt.label ?? '', vt.rep ?? '', vt.type ?? '', vt.name ?? '', vt.firstSeen ?? '',
       (vt.engines || []).map(e => `${e.engine}:${e.result || e.category}`).join(';'),
       buildDescription(r) ?? '',
@@ -1839,7 +1979,7 @@ function loadSettings() {
   try {
     const h = JSON.parse(localStorage.getItem('hashscn') || '{}');
     if (h.concurrency) { HS.concurrency = h.concurrency; document.getElementById('hashConcurrency').value = h.concurrency; }
-    if (h.svc) { HS.svc = { ...HS.svc, ...h.svc }; document.getElementById('svcVTH').checked = HS.svc.vt !== false; document.getElementById('svcMB').checked = HS.svc.mb; document.getElementById('svcTF').checked = HS.svc.tf; document.getElementById('svcOTX').checked = HS.svc.otx; document.getElementById('svcCIRCL').checked = HS.svc.circl; document.getElementById('svcHA').checked = HS.svc.ha; document.getElementById('svcMS').checked = HS.svc.ms; updateHashSvcToggle(); }
+    if (h.svc) { HS.svc = { ...HS.svc, ...h.svc }; document.getElementById('svcVTH').checked = HS.svc.vt !== false; document.getElementById('svcMD').checked = HS.svc.md !== false; document.getElementById('svcKT').checked = HS.svc.kt !== false; document.getElementById('svcMB').checked = HS.svc.mb; document.getElementById('svcTF').checked = HS.svc.tf; document.getElementById('svcOTX').checked = HS.svc.otx; document.getElementById('svcCIRCL').checked = HS.svc.circl; document.getElementById('svcHA').checked = HS.svc.ha; document.getElementById('svcMS').checked = HS.svc.ms; updateHashSvcToggle(); }
   } catch {}
 }
 function updateSvcToggle(svc) {
@@ -1857,6 +1997,10 @@ function updateSvcToggle(svc) {
 function updateHashSvcToggle() {
   HS.svc.vt    = document.getElementById('svcVTH').checked;
   document.getElementById('lbl-vth').classList.toggle('active', HS.svc.vt);
+  HS.svc.md    = document.getElementById('svcMD').checked;
+  document.getElementById('lbl-md').classList.toggle('active', HS.svc.md);
+  HS.svc.kt    = document.getElementById('svcKT').checked;
+  document.getElementById('lbl-kt').classList.toggle('active', HS.svc.kt);
   HS.svc.mb    = document.getElementById('svcMB').checked;
   HS.svc.tf    = document.getElementById('svcTF').checked;
   HS.svc.otx   = document.getElementById('svcOTX').checked;
@@ -1911,7 +2055,7 @@ async function testProxy() {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const h = await r.json();
     const has = new Set(h.endpoints || []);
-    const required = ['/api/vt','/api/mb','/api/tf','/api/otx','/api/circl','/api/malshare','/api/ha'];
+    const required = ['/api/vt','/api/md','/api/kt','/api/mb','/api/tf','/api/otx','/api/circl','/api/malshare','/api/ha'];
     const missing = required.filter(e => !has.has(e));
     if (missing.length) notify('error', `Build ${h.build}: MISSING ${missing.join(', ')}. Redeploy server.js.`);
     else if (!/vt-scoring|^hash-v([6-9]|\d\d)/.test(h.build || '')) notify('error', `Build ${h.build}: VirusTotal hash scoring needs the newer server.js — redeploy.`);

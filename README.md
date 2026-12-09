@@ -12,6 +12,9 @@ A browser-based IP reputation scanner that checks IPs against **VirusTotal**, **
 - **3 services** — VirusTotal, AbuseIPDB, Cisco Talos (link-based, or via CORS proxy)
 - **Real-time results** — live table with color-coded reputation scores as scans complete
 - **Hash scanning with VirusTotal-style scoring** — each MD5/SHA1/SHA256 gets a detection ring (`X / Y` security vendors that flagged it), the VT popular threat label, community score, and a hover list of the flagging engines. Without a VT key (or if VT has no record) the ring falls back to `X / N` intel sources (MalwareBazaar, ThreatFox, OTX, Hybrid Analysis, MalShare, NSRL). Verdict: ≥3 vendors or a strong intel hit → malicious, 1–2 → suspicious, 0 → clean
+- **Mass hash triage (SOC)** — 9 sources per hash: VirusTotal, OPSWAT MetaDefender (multi-AV), Kaspersky OpenTIP, MalwareBazaar, ThreatFox, AlienVault OTX, CIRCL hashlookup (NSRL + known-malicious cross-refs), Hybrid Analysis, MalShare. Fast sources run in parallel; VirusTotal runs on its own rate-limited queue so it never stalls the scan. Every row shows how many sources actually answered, and sources without a key are skipped and labelled (not shown as false "clean").
+  - Verdict: ≥3 AV engines (VT or MetaDefender) or a strong intel hit (MalwareBazaar, ThreatFox, Kaspersky Red, Hybrid Analysis malicious, CIRCL known-malicious) → **malicious**; 1–2 engines or weaker intel (OTX pulses, MalShare, Kaspersky Yellow, HA suspicious) → **suspicious**; scanned by AV engines with 0 hits, or known-good software → **clean**; not seen by any source that answered → **unknown**
+  - Free keys worth adding for accuracy: abuse.ch Auth-Key (MalwareBazaar + ThreatFox), MetaDefender, Kaspersky OpenTIP, VirusTotal (several keys = faster)
 - **Export** — download results as CSV or JSON
 - **No backend** — pure browser tool, API keys stored in localStorage only
 

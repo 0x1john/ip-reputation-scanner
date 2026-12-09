@@ -8,7 +8,7 @@ const { URL } = require('url');
 const auth  = require('./auth');
 
 const PORT  = process.env.PORT || 3000;
-const BUILD = 'hash-v7-team-vault';
+const BUILD = 'hash-v8-multi-av';
 
 const ALLOWED = (process.env.ALLOWED_ORIGINS || '')
   .split(',').map(s => s.trim()).filter(Boolean)
@@ -64,7 +64,7 @@ http.createServer(async (request, response) => {
     response.setHeader('Vary', 'Origin');
   }
   response.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,x-abuse-key,x-vt-key,x-mb-key,x-otx-key,x-malshare-key,x-ha-key');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,x-abuse-key,x-vt-key,x-mb-key,x-otx-key,x-malshare-key,x-ha-key,x-md-key,x-kt-key');
   response.setHeader('Access-Control-Expose-Headers', 'X-RateLimit-Backoff');
   if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
 
@@ -79,7 +79,7 @@ http.createServer(async (request, response) => {
     return send(200, {
       ok: true,
       build: BUILD,
-      endpoints: ['/api/vt','/api/abuseipdb','/api/greynoise','/api/talos','/api/resolve','/api/rdns','/api/mb','/api/tf','/api/otx','/api/circl','/api/malshare','/api/ha','/api/health','/api/auth/config','/api/auth/request-otp','/api/auth/verify','/api/vault'],
+      endpoints: ['/api/vt','/api/abuseipdb','/api/greynoise','/api/talos','/api/resolve','/api/rdns','/api/mb','/api/tf','/api/otx','/api/circl','/api/malshare','/api/ha','/api/md','/api/kt','/api/health','/api/auth/config','/api/auth/request-otp','/api/auth/verify','/api/vault'],
       teamAuth: auth.enabled,
       time: new Date().toISOString(),
     });
@@ -355,6 +355,61 @@ http.createServer(async (request, response) => {
       let j; try { j = JSON.parse(r.text); } catch { return send(502, { error: 'HA bad response' }); }
       if (!Array.isArray(j) || !j.length) return send(200, { missing: true });
       send(200, j[0]);
+    } catch (e) { send(502, { error: e.message }); }
+    return;
+  }
+
+  // ── OPSWAT MetaDefender Cloud — multi-AV hash reputation (free key) ──
+  if (u.pathname === '/api/md') {
+    const hash = u.searchParams.get('hash');
+    const key  = (request.headers['x-md-key'] || '').trim();
+    if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
+    if (!key) return send(400, { error: 'MetaDefender requires a free API key', nokey: true });
+    try {
+      const r = await req({ hostname: 'api.metadefender.com', path: `/v4/hash/${encodeURIComponent(hash)}`, method: 'GET',
+        headers: { apikey: key, Accept: 'application/json', 'User-Agent': 'SOCThreatScanner/1.0' } });
+      if (r.status === 404) return send(200, { missing: true });
+      if (r.status === 401 || r.status === 403) return send(401, { error: 'MetaDefender key rejected' });
+      if (r.status === 429) return send(429, { error: 'MetaDefender rate limit / daily quota reached' });
+      if (r.status !== 200) return send(502, { error: `MetaDefender HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
+      let j; try { j = JSON.parse(r.text); } catch { return send(502, { error: 'MetaDefender bad response' }); }
+      const sr = j.scan_results || {}, fi = j.file_info || {};
+      if (!sr.total_avs && !j.threat_name) return send(200, { missing: true });
+      const engines = Object.entries(sr.scan_details || {})
+        .filter(([, v]) => v && v.threat_found)
+        .map(([k, v]) => ({ engine: k, result: v.threat_found, category: v.scan_result_i === 1 || v.scan_result_i === 8 ? 'malicious' : 'suspicious' }));
+      send(200, {
+        detected: sr.total_detected_avs || 0, total: sr.total_avs || 0, verdict: sr.scan_all_result_a || null,
+        threatName: j.threat_name || null, family: j.malware_family || null, malwareType: j.malware_type || [],
+        engines, fileType: fi.file_type_description || fi.file_type_extension || null, name: fi.display_name || null,
+        size: fi.file_size ?? null, scanTime: sr.start_time || null,
+      });
+    } catch (e) { send(502, { error: e.message }); }
+    return;
+  }
+
+  // ── Kaspersky OpenTIP — hash zone / verdict (free key) ──
+  if (u.pathname === '/api/kt') {
+    const hash = u.searchParams.get('hash');
+    const key  = (request.headers['x-kt-key'] || '').trim();
+    if (!hash || !/^[a-fA-F0-9]{32,64}$/.test(hash)) return send(400, { error: 'Invalid hash' });
+    if (!key) return send(400, { error: 'Kaspersky OpenTIP requires a free API key', nokey: true });
+    try {
+      const r = await req({ hostname: 'opentip.kaspersky.com', path: `/api/v1/search/hash?request=${encodeURIComponent(hash)}`, method: 'GET',
+        headers: { 'x-api-key': key, Accept: 'application/json', 'User-Agent': 'SOCThreatScanner/1.0' } });
+      if (r.status === 404) return send(200, { missing: true });
+      if (r.status === 401) return send(401, { error: 'OpenTIP key rejected' });
+      if (r.status === 403 || r.status === 429) return send(429, { error: 'OpenTIP daily quota reached' });
+      if (r.status !== 200) return send(502, { error: `OpenTIP HTTP ${r.status}`, upstream: r.text.slice(0, 200) });
+      let j; try { j = JSON.parse(r.text); } catch { return send(502, { error: 'OpenTIP bad response' }); }
+      const g = j.FileGeneralInfo || {};
+      if (!j.Zone && !g.FileStatus) return send(200, { missing: true });
+      send(200, {
+        zone: j.Zone || null, status: g.FileStatus || null,
+        detections: [...new Set((j.DetectionsInfo || []).map(d => d.DetectionName).filter(Boolean))].slice(0, 8),
+        fileType: g.Type || null, size: g.Size ?? null, firstSeen: g.FirstSeen || null, lastSeen: g.LastSeen || null,
+        hits: g.HitsCount ?? null, signer: g.Signer || null, packer: g.Packer || null,
+      });
     } catch (e) { send(502, { error: e.message }); }
     return;
   }

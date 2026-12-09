@@ -46,7 +46,7 @@ const OTP_MAX_TRIES  = 5;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Shape of a key set: service → max number of keys
-const KEY_SHAPE = { vt: 4, abuse: 4, mb: 1, otx: 1, malshare: 1, ha: 1 };
+const KEY_SHAPE = { vt: 4, abuse: 4, mb: 1, otx: 1, malshare: 1, ha: 1, md: 1, kt: 1 };
 
 const missing = [
   APP_SECRET.length >= 32 ? null : 'APP_SECRET (>=32 chars)',

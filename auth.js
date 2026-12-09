@@ -25,13 +25,15 @@ try { blobSdk = require('@vercel/blob'); } catch { /* not installed (e.g. Render
 const DOMAIN      = (process.env.ALLOWED_EMAIL_DOMAIN || 'cybersecon.com').toLowerCase().replace(/^@/, '');
 const APP_SECRET  = process.env.APP_SECRET || '';
 const BLOB_TOKEN  = process.env.BLOB_READ_WRITE_TOKEN || '';
-const SMTP_USER   = process.env.SMTP_USER || '';
-const SMTP_PASS   = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
-const SMTP_HOST   = process.env.SMTP_HOST || 'smtp.gmail.com';
-const SMTP_PORT   = parseInt(process.env.SMTP_PORT || '465', 10);
-const BREVO_KEY   = process.env.BREVO_API_KEY || '';
-const RESEND_KEY  = process.env.RESEND_API_KEY || '';
-const FROM_EMAIL  = process.env.OTP_FROM_EMAIL || SMTP_USER;
+// strip whitespace / CR / BOM that can sneak in when env values are piped in from a shell
+const envClean = name => (process.env[name] || '').replace(/[\s﻿]+/g, '');
+const SMTP_USER   = envClean('SMTP_USER');
+const SMTP_PASS   = envClean('SMTP_PASS');
+const SMTP_HOST   = envClean('SMTP_HOST') || 'smtp.gmail.com';
+const SMTP_PORT   = parseInt(envClean('SMTP_PORT') || '465', 10);
+const BREVO_KEY   = envClean('BREVO_API_KEY');
+const RESEND_KEY  = envClean('RESEND_API_KEY');
+const FROM_EMAIL  = envClean('OTP_FROM_EMAIL') || SMTP_USER;
 const FROM_NAME   = process.env.OTP_FROM_NAME || 'SOC Threat Scanner';
 const TEAM_ADMINS = (process.env.TEAM_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 
@@ -228,7 +230,11 @@ async function handle(req, u, send) {
       if (sends > 6) { send(429, { error: 'Too many codes requested for this address — try again in an hour' }); return true; }
       const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
       await kvPut(otpPath(email), { hash: hmac(`otp:${email}:${code}`).toString('hex'), exp: now + OTP_TTL_MS, tries: 0, sentAt: now, winStart, sends });
-      await sendOtpEmail(email, code);
+      try { await sendOtpEmail(email, code); }
+      catch (e) {   // don't burn the cooldown / hourly quota on a failed send
+        if (prevRec) await kvPut(otpPath(email), prev).catch(() => {}); else await kvDel(otpPath(email));
+        throw e;
+      }
       send(200, { ok: true, expiresIn: OTP_TTL_MS / 1000 });
       return true;
     }

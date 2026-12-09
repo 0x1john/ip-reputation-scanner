@@ -248,13 +248,13 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
           <span class="auth-title">🏢 Team sign-in</span>
           <input id="authEmail" type="email" autocomplete="email" class="key-input auth-input" placeholder="you@cybersecon.com" onkeydown="if(event.key==='Enter')authSendCode()">
           <button class="btn btn-primary btn-sm" id="btnSendOtp" onclick="authSendCode()">Send code</button>
-          <span id="authOtpStep" class="hidden" style="display:inline-flex;gap:8px;align-items:center">
-            <input id="authCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="key-input auth-input auth-code" placeholder="000000" onkeydown="if(event.key==='Enter')authVerify()">
+          <span id="authOtpStep" style="display:inline-flex;gap:8px;align-items:center">
+            <input id="authCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="key-input auth-input auth-code" placeholder="6-digit code" title="Enter the code from the email" onkeydown="if(event.key==='Enter')authVerify()">
             <button class="btn btn-primary btn-sm" id="btnVerifyOtp" onclick="authVerify()">Verify</button>
           </span>
           <span id="authMsg" style="font-size:0.7rem;color:var(--text-muted)"></span>
         </div>
-        <div class="auth-hint" id="authHint">@cybersecon.com users: verify with an emailed code to save API keys securely (team + personal). Without signing in, keys are kept only in this browser tab.</div>
+        <div class="auth-hint" id="authHint">① Enter your @cybersecon.com email → <b>Send code</b> &nbsp;② Type the 6-digit code from the email → <b>Verify</b>. Signed-in users get saved team + personal API keys. Without signing in, keys are kept only in this browser tab.</div>
       </div>
       <div id="authSignedIn" class="hidden">
         <div class="auth-row">
@@ -560,12 +560,11 @@ async function authApi(path, opts = {}) {
 function authMsg(t, color) { const el = document.getElementById('authMsg'); el.textContent = t || ''; el.style.color = color || 'var(--text-muted)'; }
 async function authSendCode() {
   const email = document.getElementById('authEmail').value.trim().toLowerCase();
-  if (!/^[^@\s]+@cybersecon\.com$/.test(email)) { authMsg('Only @cybersecon.com addresses can sign in', '#f87171'); return; }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { authMsg('Enter a valid email address', '#f87171'); return; }
   const btn = document.getElementById('btnSendOtp'); btn.disabled = true;
   authMsg('Sending code…');
   try {
     await authApi('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ email }) });
-    document.getElementById('authOtpStep').classList.remove('hidden');
     btn.textContent = 'Resend';
     authMsg(`Code sent to ${email} — valid for 10 min`, '#34d399');
     document.getElementById('authCode').focus();
@@ -639,7 +638,6 @@ function authSignOut(expired) {
   AUTH.token = null; AUTH.email = null; AUTH.personal = blankKeys(); AUTH.team = blankKeys(); AUTH.dirty = {};
   try { localStorage.removeItem('ipscn_auth'); } catch {}
   S.keys = tabKeys;
-  document.getElementById('authOtpStep').classList.add('hidden');
   document.getElementById('btnSendOtp').textContent = 'Send code';
   renderAuth(); renderKeys(); rebuildKeyManagers();
   if (expired) notify('error', 'Session expired — sign in again to load your keys');

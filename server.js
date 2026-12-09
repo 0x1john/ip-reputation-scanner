@@ -5,9 +5,10 @@ const fs    = require('fs');
 const path  = require('path');
 const dns   = require('dns');
 const { URL } = require('url');
+const auth  = require('./auth');
 
 const PORT  = process.env.PORT || 3000;
-const BUILD = 'hash-v6-vt-scoring';
+const BUILD = 'hash-v7-team-vault';
 
 const ALLOWED = (process.env.ALLOWED_ORIGINS || '')
   .split(',').map(s => s.trim()).filter(Boolean)
@@ -62,8 +63,8 @@ http.createServer(async (request, response) => {
     response.setHeader('Access-Control-Allow-Origin', origin || '*');
     response.setHeader('Vary', 'Origin');
   }
-  response.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type,x-abuse-key,x-vt-key,x-mb-key,x-otx-key,x-malshare-key,x-ha-key');
+  response.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,x-abuse-key,x-vt-key,x-mb-key,x-otx-key,x-malshare-key,x-ha-key');
   response.setHeader('Access-Control-Expose-Headers', 'X-RateLimit-Backoff');
   if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
 
@@ -78,10 +79,14 @@ http.createServer(async (request, response) => {
     return send(200, {
       ok: true,
       build: BUILD,
-      endpoints: ['/api/vt','/api/abuseipdb','/api/greynoise','/api/talos','/api/resolve','/api/rdns','/api/mb','/api/tf','/api/otx','/api/circl','/api/malshare','/api/ha','/api/health'],
+      endpoints: ['/api/vt','/api/abuseipdb','/api/greynoise','/api/talos','/api/resolve','/api/rdns','/api/mb','/api/tf','/api/otx','/api/circl','/api/malshare','/api/ha','/api/health','/api/auth/config','/api/auth/request-otp','/api/auth/verify','/api/vault'],
+      teamAuth: auth.enabled,
       time: new Date().toISOString(),
     });
   }
+
+  // ── TEAM SIGN-IN + KEY VAULT ──
+  if (await auth.handle(request, u, send)) return;
 
   if (u.pathname === '/' || u.pathname === '/index.html') {
     fs.readFile(path.join(__dirname, 'index.html'), (err, data) => {
@@ -357,4 +362,5 @@ http.createServer(async (request, response) => {
   send(404, { error: 'Not found', path: u.pathname, build: BUILD });
 }).listen(PORT, () => {
   console.log(`SOC Threat Scanner proxy listening on :${PORT} — build ${BUILD}`);
+  console.log(auth.enabled ? `Team sign-in enabled for @${auth.DOMAIN}` : `Team sign-in DISABLED — missing env: ${auth.missing.join(', ')}`);
 });

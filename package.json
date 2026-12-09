@@ -1,0 +1,9 @@
+{
+  "name": "ip-reputation-scanner",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0",
+    "nodemailer": "^6.9.16"
+  }
+}

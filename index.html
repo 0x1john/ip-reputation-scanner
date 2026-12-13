@@ -1196,10 +1196,10 @@ async function runVTQueue(ips) {
 function calcStatus(res) {
   const mal = res.vt?.mal || 0, sus = res.vt?.sus || 0, score = res.abuse?.score ?? 0;
   const gn = res.talos?.rep?.toLowerCase();
-  const vtErr = !!res.vt?.err, abuseErr = !!res.abuse?.err;
   if (mal >= 3 || score >= 75 || gn === 'malicious') return 'malicious';
   if (mal >= 1 || sus >= 3 || score >= 25 || gn === 'scanner') return 'suspicious';
-  if (vtErr && abuseErr && S.svc.vt && S.svc.abuse) return 'error';
+  const used = [S.svc.vt && res.vt && !res.vt.skip ? res.vt : null, S.svc.abuse && res.abuse && !res.abuse.skip ? res.abuse : null].filter(Boolean);
+  if (used.length && used.every(x => x.err)) return 'error';
   return 'clean';
 }
 
@@ -1282,8 +1282,8 @@ function makeRow(r) {
   const vt = r.vt || {}, ab = r.abuse || {}, tl = r.talos || {};
   let vtCell;
   if (r.status === 'scanning' && S.svc.vt && vt.mal === undefined && !vt.err) vtCell = `<span class="spinner"></span>`;
-  else if (vt.err) vtCell = errCell(vt.err);
   else if (!S.svc.vt) vtCell = dash();
+  else if (vt.err) vtCell = errCell(vt.err);
   else if (vt.missing) vtCell = `<span style="color:var(--text-dim);font-size:0.7rem">Not found</span>`;
   else if (vt.mal !== undefined) { const pct = vt.tot ? Math.round(vt.mal / vt.tot * 100) : 0; const c = vt.mal >= 3 ? '#f87171' : vt.mal >= 1 ? '#fbbf24' : '#34d399'; vtCell = `<div class="score-wrap"><span style="color:${c};font-weight:700">${vt.mal}/${vt.tot}</span><div class="score-bar"><div class="score-fill" style="width:${pct}%;background:${c}"></div></div></div>`; }
   else vtCell = dash();
@@ -1302,7 +1302,7 @@ function makeRow(r) {
     const colorMap = { green: '#34d399', red: '#f87171', yellow: '#fbbf24', muted: 'var(--text-muted)' };
     let c = colorMap[tl.color] || 'var(--text-muted)';
     if (!tl.color) { const low = tl.rep.toLowerCase(); c = (low.includes('poor') || low.includes('untrust') || low.includes('malici') || low.includes('bad')) ? '#f87171' : (low.includes('unfavor') || low.includes('neutral') || low.includes('unknown') || low.includes('moderate') || low.includes('scanner')) ? '#fbbf24' : '#34d399'; }
-    talosCell = `<a href="${tl.src === 'gn' ? gnLookup : talosLookup}" target="_blank" style="color:${c};font-weight:700;text-decoration:none">${tl.rep}</a>`;
+    talosCell = `<a href="${tl.src === 'gn' ? gnLookup : talosLookup}" target="_blank" style="color:${c};font-weight:700;text-decoration:none">${esc(tl.rep)}</a>`;
   } else if (isIP(r.ip)) talosCell = `<a href="${gnLookup}" target="_blank" class="link-btn" style="color:#a78bfa">↗ GN</a>`;
   else talosCell = `<a href="${talosLookup}" target="_blank" class="link-btn" style="color:#60a5fa">↗ Talos</a>`;
   const country = vt.country || ab.country || '—';
@@ -1332,7 +1332,7 @@ function makeRow(r) {
   return tr;
 }
 const dash = () => `<span style="color:var(--text-dim)">—</span>`;
-const errCell = msg => `<span style="color:#f87171;font-size:0.68rem;cursor:help" title="${esc(msg)}">⚠ ${esc(msg.length > 18 ? msg.slice(0,18)+'…' : msg)}</span>`;
+const errCell = msg => `<span style="color:#f87171;font-size:0.68rem;cursor:help" title="${esc(msg)}">⚠ ${esc(msg.length > 28 ? msg.slice(0,28)+'…' : msg)}</span>`;
 
 function refreshStats() {
   const c = { clean: 0, suspicious: 0, malicious: 0, error: 0 };
@@ -2016,6 +2016,7 @@ function updateSvcToggle(svc) {
     if (lbl2) lbl2.textContent = checked ? 'VirusTotal ON' : 'Include VirusTotal';
   }
   saveSettings();
+  if (S.results.length && !S.scanning) renderAllRows();
 }
 function updateHashSvcToggle() {
   HS.svc.vt    = document.getElementById('svcVTH').checked;

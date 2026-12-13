@@ -418,6 +418,7 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
             <th onclick="sortBy('domain')" id="th-domain">Domain / rDNS ⇅</th>
             <th onclick="sortBy('vtMal')" id="th-vtMal">VT ⇅</th>
             <th onclick="sortBy('abuseScore')" id="th-abuseScore">Abuse % ⇅</th>
+            <th onclick="sortBy('otx')" id="th-otx" title="AlienVault OTX threat pulses — works without any API key">OTX ⇅</th>
             <th onclick="sortBy('talos')" id="th-talos">GN / Talos ⇅</th>
             <th onclick="sortBy('country')" id="th-country">Country ⇅</th>
             <th onclick="sortBy('status')" id="th-status">Status ⇅</th>
@@ -1123,6 +1124,27 @@ async function talosFetch(target) {
   return { rep: null, talosLink, gnLink, src: null };
 }
 
+// AlienVault OTX — public, no key needed, CORS-enabled, so it still gives a verdict when VT/AbuseIPDB keys are missing or rejected
+async function otxIpFetch(target) {
+  const kind = isDomain(target) ? 'domain' : target.includes(':') ? 'IPv6' : 'IPv4';
+  const r = await fetch(`https://otx.alienvault.com/api/v1/indicators/${kind}/${encodeURIComponent(target)}/general`);
+  if (r.status === 404) return { pulses: 0 };
+  if (!r.ok) throw new Error(`OTX HTTP ${r.status}`);
+  const d = await r.json();
+  const val = (d.validation || []).map(v => v.name || v.source || '').filter(Boolean);
+  const vl = val.join(' ').toLowerCase();
+  const pi = d.pulse_info || {};
+  return {
+    pulses: pi.count || 0,
+    names: (pi.pulses || []).map(p => p.name).filter(Boolean).slice(0, 5),
+    country: d.country_code || null,
+    asn: d.asn || null,
+    whitelisted: /whitelist|false positive|known good/.test(vl),
+    tor: /tor exit/.test(vl),
+    validation: val.slice(0, 4),
+  };
+}
+
 const vtTimers = {}, vtLocks = {};
 async function throttleVT(key, delay) {
   const myTurn = (vtLocks[key] || Promise.resolve()).then(async () => {
@@ -1161,6 +1183,7 @@ async function scanFast(ip, idx) {
     res.abuse = { err: 'All keys exhausted' };
   })());
   if (S.svc.talos) tasks.push((async () => { try { if (!S.stopped) res.talos = await talosFetch(ip); } catch { res.talos = { rep: null }; } })());
+  tasks.push((async () => { try { if (!S.stopped) res.otx = await otxIpFetch(ip); } catch (e) { res.otx = { err: e.message || 'OTX error' }; } })());
   await Promise.all(tasks);
   res.status = calcStatus(res);
   res.done = true;
@@ -1196,9 +1219,11 @@ async function runVTQueue(ips) {
 function calcStatus(res) {
   const mal = res.vt?.mal || 0, sus = res.vt?.sus || 0, score = res.abuse?.score ?? 0;
   const gn = res.talos?.rep?.toLowerCase();
+  const ox = res.otx && !res.otx.err ? res.otx : null;
+  const otxBad = ox && !ox.whitelisted && (ox.tor || ox.pulses >= 5);
   if (mal >= 3 || score >= 75 || gn === 'malicious') return 'malicious';
-  if (mal >= 1 || sus >= 3 || score >= 25 || gn === 'scanner') return 'suspicious';
-  const used = [S.svc.vt && res.vt && !res.vt.skip ? res.vt : null, S.svc.abuse && res.abuse && !res.abuse.skip ? res.abuse : null].filter(Boolean);
+  if (mal >= 1 || sus >= 3 || score >= 25 || gn === 'scanner' || otxBad) return 'suspicious';
+  const used = [S.svc.vt && res.vt && !res.vt.skip ? res.vt : null, S.svc.abuse && res.abuse && !res.abuse.skip ? res.abuse : null, res.otx].filter(Boolean);
   if (used.length && used.every(x => x.err)) return 'error';
   return 'clean';
 }
@@ -1213,7 +1238,7 @@ async function startScan() {
   const ips = allParsed.filter(ip => seen.has(ip) ? false : (seen.add(ip), true));
   vtKM = new KeyManager(effKeys('vt'), 'vt');
   abuseKM = new KeyManager(effKeys('abuse'), 'abuse');
-  S.results = ips.map((ip, i) => ({ ip, idx: i, status: 'pending', done: false, vt: null, abuse: null, talos: null }));
+  S.results = ips.map((ip, i) => ({ ip, idx: i, status: 'pending', done: false, vt: null, abuse: null, talos: null, otx: null }));
   S.total = ips.length; S.processed = 0; S.startTime = Date.now();
   S.scanning = true; S.paused = false; S.stopped = false; S.page = 0;
   sem = new Sem(S.concurrency);
@@ -1266,8 +1291,9 @@ function getVisible() {
       case 'vtMal': va = a.vt?.mal ?? -1; vb = b.vt?.mal ?? -1; break;
       case 'abuseScore': va = a.abuse?.score ?? -1; vb = b.abuse?.score ?? -1; break;
       case 'talos': va = a.talos?.rep || ''; vb = b.talos?.rep || ''; break;
+      case 'otx': va = a.otx?.pulses ?? -1; vb = b.otx?.pulses ?? -1; break;
       case 'domain': va = a.ip || ''; vb = b.ip || ''; break;
-      case 'country': va = a.vt?.country || a.abuse?.country || ''; vb = b.vt?.country || b.abuse?.country || ''; break;
+      case 'country': va = a.vt?.country || a.abuse?.country || a.otx?.country || ''; vb = b.vt?.country || b.abuse?.country || b.otx?.country || ''; break;
       case 'status': va = STATUS_ORDER[a.status] ?? 9; vb = STATUS_ORDER[b.status] ?? 9; break;
       default: va = 0; vb = 0;
     }
@@ -1293,6 +1319,18 @@ function makeRow(r) {
   else if (r.status === 'scanning' && r.abuse === null) abuseCell = `<span class="spinner"></span>`;
   else if (ab.score !== undefined && ab.score !== null) { const c = ab.score >= 75 ? '#f87171' : ab.score >= 25 ? '#fbbf24' : '#34d399'; abuseCell = `<div class="score-wrap"><span style="color:${c};font-weight:700">${ab.score}%</span><div class="score-bar"><div class="score-fill" style="width:${ab.score}%;background:${c}"></div></div></div>`; }
   else abuseCell = dash();
+  const ox = r.otx || {};
+  const otxUrl = `https://otx.alienvault.com/indicator/${isDomain(r.ip) ? 'domain' : 'ip'}/${encodeURIComponent(r.ip)}`;
+  let otxCell;
+  if (r.status === 'scanning' && r.otx === null) otxCell = `<span class="spinner"></span>`;
+  else if (ox.err) otxCell = errCell(ox.err);
+  else if (ox.pulses !== undefined) {
+    const bad = !ox.whitelisted && (ox.tor || ox.pulses >= 5);
+    const c = ox.whitelisted ? '#34d399' : bad ? '#fbbf24' : ox.pulses ? 'var(--text-muted)' : '#34d399';
+    const label = ox.whitelisted ? 'Whitelisted' : ox.tor ? `Tor · ${ox.pulses}` : `${ox.pulses} pulse${ox.pulses === 1 ? '' : 's'}`;
+    const tip = [...(ox.validation || []), ...(ox.names || [])].join(' · ');
+    otxCell = `<a href="${otxUrl}" target="_blank" style="color:${c};font-weight:700;text-decoration:none" title="${esc(tip)}">${esc(label)}</a>`;
+  } else otxCell = dash();
   const talosLookup = tl.talosLink || `https://talosintelligence.com/reputation_center/lookup?search=${r.ip}`;
   const gnLookup = tl.gnLink || `https://viz.greynoise.io/ip/${r.ip}`;
   let talosCell;
@@ -1305,7 +1343,7 @@ function makeRow(r) {
     talosCell = `<a href="${tl.src === 'gn' ? gnLookup : talosLookup}" target="_blank" style="color:${c};font-weight:700;text-decoration:none">${esc(tl.rep)}</a>`;
   } else if (isIP(r.ip)) talosCell = `<a href="${gnLookup}" target="_blank" class="link-btn" style="color:#a78bfa">↗ GN</a>`;
   else talosCell = `<a href="${talosLookup}" target="_blank" class="link-btn" style="color:#60a5fa">↗ Talos</a>`;
-  const country = vt.country || ab.country || '—';
+  const country = vt.country || ab.country || ox.country || '—';
   const badges = { pending: 'badge-pending', scanning: 'badge-scanning', clean: 'badge-clean', suspicious: 'badge-suspicious', malicious: 'badge-malicious', error: 'badge-error' };
   const icons = { pending: '○', scanning: '◎', clean: '✓', suspicious: '⚠', malicious: '✕', error: '!' };
   const badge = `<span class="badge ${badges[r.status] || ''}">${icons[r.status] || ''} ${r.status}</span>`;
@@ -1324,6 +1362,7 @@ function makeRow(r) {
     <td>${domainCell}</td>
     <td>${vtCell}</td>
     <td>${abuseCell}</td>
+    <td>${otxCell}</td>
     <td>${talosCell}</td>
     <td style="font-size:0.73rem;color:var(--text-muted)">${esc(country)}</td>
     <td>${badge}</td>
@@ -1478,8 +1517,8 @@ function deduplicateIPs() { const all = parseIPs(document.getElementById('ipInpu
 function loadSamples() { document.getElementById('ipInput').value = ['1.1.1.1','8.8.8.8','185.220.101.45','9.9.9.9'].join('\n'); updateIPCount(); }
 
 function exportCSV() {
-  const cols = ['Target','Domain','Status','VT_Mal','VT_Sus','VT_Total','VT_Country','Abuse_Score','Abuse_Country','Abuse_ISP','GN_Classification'];
-  const rows = S.results.map(r => { const vt = r.vt||{}, ab = r.abuse||{}, tl = r.talos||{}; return [r.ip, ab.domain||'', r.status, vt.mal??'', vt.sus??'', vt.tot??'', vt.country??'', ab.score??'', ab.country??'', ab.isp??'', tl.rep??''].map(v => `"${String(v).replace(/"/g,'""')}"`).join(','); });
+  const cols = ['Target','Domain','Status','VT_Mal','VT_Sus','VT_Total','VT_Country','Abuse_Score','Abuse_Country','Abuse_ISP','OTX_Pulses','OTX_Flags','GN_Classification'];
+  const rows = S.results.map(r => { const vt = r.vt||{}, ab = r.abuse||{}, tl = r.talos||{}; return [r.ip, ab.domain||'', r.status, vt.mal??'', vt.sus??'', vt.tot??'', vt.country??'', ab.score??'', ab.country??'', ab.isp??'', r.otx?.pulses??'', (r.otx?.validation||[]).join('; '), tl.rep??''].map(v => `"${String(v).replace(/"/g,'""')}"`).join(','); });
   dl('ip-scan.csv', [cols.join(','), ...rows].join('\r\n'), 'text/csv');
 }
 function exportJSON() { dl('ip-scan.json', JSON.stringify(S.results, null, 2), 'application/json'); }

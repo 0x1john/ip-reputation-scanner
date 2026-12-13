@@ -74,6 +74,7 @@ body { background: #030610; color: var(--text); font-family: 'Inter','Segoe UI',
 .key-status { width: 6px; height: 6px; border-radius: 50%; }
 .key-filled { background: var(--green); }
 .key-empty { background: var(--text-dim); }
+.key-bad { background: var(--red, #f87171); box-shadow: 0 0 0 2px rgba(248,113,113,.25); }
 .key-input { flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 0.72rem; font-family: 'Courier New',monospace; outline: none; }
 .key-input:focus { border-color: var(--blue); }
 .icon-btn { background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--text-muted); border-radius: 5px; padding: 4px 6px; cursor: pointer; font-size: 0.7rem; }
@@ -668,13 +669,18 @@ async function authInit() {
   }
   renderAuth();
 }
-function rebuildKeyManagers() { vtKM = new KeyManager(effKeys('vt')); abuseKM = new KeyManager(effKeys('abuse')); refreshKeyStatus(); }
+function rebuildKeyManagers() { vtKM = new KeyManager(effKeys('vt'), 'vt'); abuseKM = new KeyManager(effKeys('abuse'), 'abuse'); refreshKeyStatus(); }
 
+// Keys the provider rejected (401/403) this session — skipped until edited
+const BAD_KEYS = { vt: new Set(), abuse: new Set() };
 class KeyManager {
-  constructor(keys) { this.keys = (keys || []).filter(k => k && k.trim()); this.idx = 0; this.limited = new Map(); }
-  getKey() { const avail = this.keys.filter(k => !this.limited.has(k)); if (!avail.length) return null; const k = avail[this.idx % avail.length]; this.idx = (this.idx + 1) % avail.length; return k; }
+  constructor(keys, svc) { this.svc = svc; this.bad = BAD_KEYS[svc] || new Set(); this.keys = (keys || []).filter(k => k && k.trim()); this.idx = 0; this.limited = new Map(); }
+  usable() { return this.keys.filter(k => !this.bad.has(k)); }
+  alive() { return this.usable().length > 0; }
+  markBad(key) { if (this.bad.has(key)) return; this.bad.add(key); refreshKeyDots(this.svc); refreshKeyStatus(); notify('error', `${this.svc === 'vt' ? 'VirusTotal' : 'AbuseIPDB'} key …${key.slice(-4)} was rejected (401) — skipping it. Replace it in API Keys (marked red).`); }
+  getKey() { const avail = this.usable().filter(k => !this.limited.has(k)); if (!avail.length) return null; const k = avail[this.idx % avail.length]; this.idx = (this.idx + 1) % avail.length; return k; }
   markLimited(key, ms = 60000) { if (this.limited.has(key)) clearTimeout(this.limited.get(key)); const id = setTimeout(() => { this.limited.delete(key); refreshKeyStatus(); }, ms); this.limited.set(key, id); refreshKeyStatus(); }
-  has() { return this.keys.some(k => !this.limited.has(k)); }
+  has() { return this.usable().some(k => !this.limited.has(k)); }
   count() { return this.keys.length; }
   limitedCount() { return this.limited.size; }
 }
@@ -742,6 +748,7 @@ async function vtFetch(target, key) {
   const r = await fetch(url, { headers: { 'x-vt-key': key } });
   if (r.status === 429) { const w = parseInt(r.headers.get('X-RateLimit-Backoff') || '60') * 1000; throw { T: 'RL', key, wait: w }; }
   if (r.status === 404) return { missing: true };
+  if (r.status === 401 || r.status === 403) throw { T: 'BAD', key };
   if (!r.ok) throw { T: 'ERR', msg: `VT HTTP ${r.status}` };
   const d = await r.json();
   const a = d.data?.attributes || {};
@@ -789,20 +796,22 @@ async function vtFileFetch(hash, key) {
   const r = await fetch(`${proxyBase()}/api/vt?target=${encodeURIComponent(hash)}`, { headers: { 'x-vt-key': key } });
   if (r.status === 429) { const w = parseInt(r.headers.get('X-RateLimit-Backoff') || '60') * 1000; throw { T: 'RL', key, wait: w }; }
   if (r.status === 404) return { missing: true };
-  if (r.status === 401 || r.status === 403) throw { T: 'ERR', msg: 'VT key rejected' };
+  if (r.status === 401 || r.status === 403) throw { T: 'BAD', key };
   if (!r.ok) throw { T: 'ERR', msg: `VT HTTP ${r.status}` };
   return normVTFile(await r.json());
 }
 async function vtHashLookup(hash) {
   if (!vtKM || !vtKM.count()) return { err: 'No VT key', nokey: true };
   for (let tries = 0; tries < 10 && !HS.stopped; tries++) {
-    while (!HS.stopped && !vtKM.has()) await sleep(1000);
+    if (!vtKM.alive()) return { err: VT_ALL_BAD };
+    while (!HS.stopped && vtKM.alive() && !vtKM.has()) await sleep(1000);
+    if (!vtKM.alive()) return { err: VT_ALL_BAD };
     if (HS.stopped) break;
     const key = vtKM.getKey(); if (!key) continue;
     await throttleVT(key, S.vtDelay);
     if (HS.stopped) break;
     try { return await vtFileFetch(hash, key); }
-    catch (e) { if (e.T === 'RL') vtKM.markLimited(key, e.wait || 60000); else return { err: e.msg || 'VT error' }; }
+    catch (e) { if (e.T === 'RL') vtKM.markLimited(key, e.wait || 60000); else if (e.T === 'BAD') { vtKM.markBad(key); tries--; } else return { err: e.msg || 'VT error' }; }
   }
   return { err: HS.stopped ? 'Stopped' : 'VT rate-limited' };
 }
@@ -812,6 +821,7 @@ async function abuseFetch(ip, key) {
   const r = await fetch(`${base}/api/abuseipdb?ip=${encodeURIComponent(ip)}`, { headers: { 'x-abuse-key': key } });
   if (r.status === 429) throw { T: 'RL', key, wait: 86400000 };
   if (r.status === 422) throw { T: 'SKIP' };
+  if (r.status === 401 || r.status === 403) throw { T: 'BAD', key };
   if (!r.ok) { let msg = `HTTP ${r.status}`; try { const b = await r.json(); msg = b.errors?.[0]?.detail || b.error || msg; } catch {} throw { T: 'ERR', msg }; }
   const json = await r.json();
   const d = json.data || {};
@@ -1133,15 +1143,17 @@ async function scanFast(ip, idx) {
   const tasks = [];
   if (S.svc.abuse) tasks.push((async () => {
     if (isDomain(ip)) { res.abuse = { skip: true }; return; }
-    if (!abuseKM.has()) { res.abuse = { err: 'No API key' }; return; }
+    if (!abuseKM.count()) { res.abuse = { err: 'No API key' }; return; }
     let tries = 0;
     while (tries <= abuseKM.count()) {
       if (S.stopped) return;
+      if (!abuseKM.alive()) { res.abuse = { err: ABUSE_ALL_BAD }; return; }
       const key = abuseKM.getKey();
       if (!key) { res.abuse = { err: 'Keys rate-limited' }; return; }
       try { res.abuse = await abuseFetch(ip, key); return; }
       catch (e) {
         if (e.T === 'RL') { abuseKM.markLimited(key, e.wait || 86400000); tries++; }
+        else if (e.T === 'BAD') { abuseKM.markBad(key); }
         else if (e.T === 'SKIP') { res.abuse = { skip: true }; return; }
         else { res.abuse = { err: e.msg || 'Request failed' }; return; }
       }
@@ -1156,7 +1168,7 @@ async function scanFast(ip, idx) {
 }
 
 async function runVTQueue(ips) {
-  if (!vtKM.has()) { ips.forEach((_, idx) => { if (S.results[idx]) S.results[idx].vt = { err: 'No VT key' }; }); return; }
+  if (!vtKM.alive()) { ips.forEach((_, idx) => { if (S.results[idx]) S.results[idx].vt = { err: vtKM.count() ? VT_ALL_BAD : 'No VT key' }; }); return; }
   const queue = ips.map((ip, idx) => ({ ip, idx }));
   const nW = Math.min(Math.max(vtKM.count(), 1), 4);
   await Promise.all(Array.from({ length: nW }, async () => {
@@ -1169,11 +1181,12 @@ async function runVTQueue(ips) {
       if (S.stopped) break;
       let done = false;
       while (!done && !S.stopped) {
-        while (!S.stopped && !vtKM.has()) await sleep(1000);
+        if (!vtKM.alive()) { res.vt = { err: VT_ALL_BAD }; break; }
+        while (!S.stopped && vtKM.alive() && !vtKM.has()) await sleep(1000);
         if (S.stopped) return;
         const key = vtKM.getKey(); if (!key) continue;
         try { await throttleVT(key, S.vtDelay); if (S.stopped) return; res.vt = await vtFetch(ip, key); done = true; }
-        catch (e) { if (e.T === 'RL') { vtKM.markLimited(key, e.wait || 60000); } else { res.vt = { err: e.msg || 'VT error' }; done = true; } }
+        catch (e) { if (e.T === 'RL') { vtKM.markLimited(key, e.wait || 60000); } else if (e.T === 'BAD') { vtKM.markBad(key); } else { res.vt = { err: e.msg || 'VT error' }; done = true; } }
       }
       res.status = calcStatus(res); renderRow(idx); refreshStats();
     }
@@ -1198,8 +1211,8 @@ async function startScan() {
   if (!allParsed.length) { notify('error', 'No valid IPs found'); return; }
   const seen = new Set();
   const ips = allParsed.filter(ip => seen.has(ip) ? false : (seen.add(ip), true));
-  vtKM = new KeyManager(effKeys('vt'));
-  abuseKM = new KeyManager(effKeys('abuse'));
+  vtKM = new KeyManager(effKeys('vt'), 'vt');
+  abuseKM = new KeyManager(effKeys('abuse'), 'abuse');
   S.results = ips.map((ip, i) => ({ ip, idx: i, status: 'pending', done: false, vt: null, abuse: null, talos: null }));
   S.total = ips.length; S.processed = 0; S.startTime = Date.now();
   S.scanning = true; S.paused = false; S.stopped = false; S.page = 0;
@@ -1354,12 +1367,22 @@ function refreshPagination(total) {
   ctrl.appendChild(btn('›', S.page+1, S.page >= pages-1));
   ctrl.appendChild(btn('»', pages-1, S.page >= pages-1));
 }
+const VT_ALL_BAD = 'VT key invalid (401)';
+const ABUSE_ALL_BAD = 'AbuseIPDB key invalid (401)';
+function keyDotClass(svc, val) { const v = (val || '').trim(); return 'key-status ' + (!v ? 'key-empty' : BAD_KEYS[svc]?.has(v) ? 'key-bad' : 'key-filled'); }
+function refreshKeyDots(svc) {
+  (S.keys[svc] || []).forEach((val, i) => {
+    const dot = document.getElementById(`ks-${svc}-${i}`); if (!dot) return;
+    dot.className = keyDotClass(svc, val);
+    dot.title = dot.className.includes('key-bad') ? 'Rejected by the provider (401) — replace this key' : '';
+  });
+}
 function refreshKeyStatus() {
-  const vtC = effKeys('vt').length;
-  const abuseC = effKeys('abuse').length;
+  const vtC = effKeys('vt').length, vtBad = effKeys('vt').filter(k => BAD_KEYS.vt.has(k)).length;
+  const abuseC = effKeys('abuse').length, abuseBad = effKeys('abuse').filter(k => BAD_KEYS.abuse.has(k)).length;
   const parts = [];
-  if (vtC) parts.push(`VT: ${vtC}`);
-  if (abuseC) parts.push(`Abuse: ${abuseC}`);
+  if (vtC) parts.push(`VT: ${vtC}` + (vtBad ? ` (${vtBad} invalid)` : ''));
+  if (abuseC) parts.push(`Abuse: ${abuseC}` + (abuseBad ? ` (${abuseBad} invalid)` : ''));
   if (AUTH.token) parts.unshift('🔐 ' + AUTH.email);
   document.getElementById('apiStatusMeta').textContent = parts.join(' · ') || 'No keys configured';
 }
@@ -1385,7 +1408,7 @@ function buildKeys(id, svc, count) {
     d.className = 'key-row';
     d.innerHTML = `
       <span class="key-num">${i+1}</span>
-      <span class="key-status ${val.trim() ? 'key-filled' : 'key-empty'}" id="ks-${svc}-${i}"></span>
+      <span class="${keyDotClass(svc, val)}" id="ks-${svc}-${i}"${BAD_KEYS[svc]?.has(val.trim()) ? ' title="Rejected by the provider (401) — replace this key"' : ''}></span>
       <input type="password" class="key-input" id="k-${svc}-${i}" placeholder="${AUTH.token ? (AUTH.editing === 'team' ? 'Team key…' : 'Your key…') : 'Paste API key…'}" value="${esc(val)}" ${ro ? 'disabled' : ''} oninput="updateKey('${svc}',${i},this.value)">
       <button class="icon-btn" onclick="toggleVis('${svc}',${i})">👁</button>
       <button class="icon-btn danger" ${ro ? 'disabled' : ''} onclick="clearKey('${svc}',${i})">✕</button>
@@ -1396,7 +1419,7 @@ function buildKeys(id, svc, count) {
 function updateKey(svc, i, val) {
   if (AUTH.token && AUTH.editing === 'team' && !AUTH.canEditTeam) return;
   S.keys[svc][i] = val;
-  const dot = document.getElementById(`ks-${svc}-${i}`); if (dot) dot.className = 'key-status ' + (val.trim() ? 'key-filled' : 'key-empty');
+  const dot = document.getElementById(`ks-${svc}-${i}`); if (dot) { dot.className = keyDotClass(svc, val); dot.title = ''; }
   if (AUTH.token) { AUTH.dirty[AUTH.editing] = true; vaultSaveSoon(); }
   else { saveSettings(); flashSaved(); }
   rebuildKeyManagers();
@@ -1614,7 +1637,7 @@ async function startHashScan() {
   HS.svc.circl = document.getElementById('svcCIRCL').checked;
   HS.svc.ha    = document.getElementById('svcHA').checked;
   HS.svc.ms    = document.getElementById('svcMS').checked;
-  vtKM = new KeyManager(effKeys('vt'));
+  vtKM = new KeyManager(effKeys('vt'), 'vt');
   const all = parseHashes(document.getElementById('hashInput').value);
   if (!all.length) { notify('error', 'No valid hashes'); return; }
   const seen = new Set();

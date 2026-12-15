@@ -1,5 +1,4 @@
 'use strict';
-// Author: Johnson Patel — SOC Threat Scanner / Company Threat Intel. © 2026 Johnson Patel.
 // Security advisories from the top vendor PSIRTs (fastest official sources), normalised to the Company advisory
 // template columns: Product | Vulnerability | CVE(s) | CVSS | Severity | Attack Type | Recommended Action.
 //   Fortinet PSIRT (RSS + per-advisory CVRF), Microsoft MSRC (update-guide API), Cisco PSIRT (RSS), Palo Alto (JSON),

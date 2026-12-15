@@ -1,7 +1,5 @@
 {
   "name": "ip-reputation-scanner",
-  "description": "SOC Threat Scanner — IP & hash reputation, live threat intel, Sentinel KQL and security advisories",
-  "author": "Johnson Patel",
   "private": true,
   "engines": {
     "node": ">=20"

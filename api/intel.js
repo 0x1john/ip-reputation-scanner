@@ -1,5 +1,4 @@
 'use strict';
-// Author: Johnson Patel — SOC Threat Scanner / Company Threat Intel. © 2026 Johnson Patel.
 // Threat-intel feed API. Routes /api/intel/* are rewritten here (see vercel.json).
 //   GET  /api/intel/feed                 live snapshot (CDN-cached 60 s)
 //   GET  /api/intel/cve?id=CVE-…         one CVE + hunting KQL
@@ -92,8 +91,7 @@ async function mailAdvisory(to, q, intro) {
   const { rows, meta, pdf } = await advisoryDoc(q);
   const logo = require('fs').readFileSync(report.LOGO);
   const text = `${meta.title} – ${meta.subtitle}\n\n` + rows.map((r, i) => `${i + 1}. ${r.product || r.vendor} – ${r.vulnerability} – ${r.cves.join(', ') || r.ref} – CVSS ${r.cvss ?? 'n/a'} ${r.severity} – ${r.attack} – ${r.action}`).join('\n')
-    + `\n\nReferences: ${meta.links.map(l => l.url).join(' ')}`
-    + `\n\nRegards,\nJohnson Patel\nCompany SOC – Threat Intelligence`;
+    + `\n\nReferences: ${meta.links.map(l => l.url).join(' ')}`;
   await auth.sendMail(to.join(','), `${meta.title}: ${meta.subtitle}`, text,
     (intro ? `<p style="font-family:Arial,Helvetica,sans-serif;color:#374151">${escH(intro)}</p>` : '') + report.advisoryHtml(rows, meta, 'csologo'),
     [{ filename: meta.file, content: pdf, contentType: 'application/pdf' }, { filename: 'Company-logo.png', content: logo, contentType: 'image/png', cid: 'csologo' }]);
@@ -239,7 +237,6 @@ function alertHtml(cves, reports, intro, watch = []) {
       <div style="font-size:15px;font-weight:700">${escH(x.keywords)} <span style="color:#dc2626">${escH(x.alert)}/10</span> <span style="color:#6b7280;font-size:12px">${escH(x.impact)} · ${escH(x.sectors)}</span></div>
       <p>${escH(x.text)}</p><div style="color:#6b7280;font-size:12px">${escH(x.why)}</div>
       <div style="font-size:12px"><a href="${SITE}/#intel">Hunting KQL for this trend in the Threat Intel tab</a></div></div>`).join('')}` : ''}
-    <p style="margin:20px 0 4px;color:#111827">Regards,<br><b>Johnson Patel</b><br><span style="color:#4b5563">Company SOC – Threat Intelligence</span></p>
     <p style="color:#9ca3af;font-size:11px">You get this because you subscribed on the SOC Threat Scanner. Unsubscribe in the Threat Intel tab.</p></div>`;
 }
 const alertText = (cves, reports, watch = []) => [

@@ -1,5 +1,4 @@
 'use strict';
-// Author: Johnson Patel — SOC Threat Scanner / Company Threat Intel. © 2026 Johnson Patel.
 const http  = require('http');
 const https = require('https');
 const fs    = require('fs');

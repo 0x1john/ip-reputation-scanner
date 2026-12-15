@@ -1,5 +1,4 @@
 'use strict';
-// Author: Johnson Patel — SOC Threat Scanner / Company Threat Intel. © 2026 Johnson Patel.
 // Vercel function: team sign-in (email OTP) + encrypted key vault.
 // Routes /api/auth/* and /api/vault* are rewritten here (see vercel.json).
 const auth = require('../auth');

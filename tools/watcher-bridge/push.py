@@ -5,8 +5,6 @@ Reads Thales Watcher's trending words, their source articles and the AI summarie
 local Watcher API, and pushes them to https://ip-reputation-scanner-chi.vercel.app/api/intel/watcher
 (Threat Intel tab -> Threats Watcher). Standard library only.
 
-Author: Johnson Patel. © 2026 Johnson Patel.
-
 Config: ~/watcher-bridge/.env (chmod 600)
   WATCHER_URL=https://192.168.191.130      # Watcher behind traefik (self-signed cert)
   PUSH_URL=https://ip-reputation-scanner-chi.vercel.app/api/intel/watcher

@@ -160,11 +160,12 @@ async function sendOtpEmail(to, code) {
   const text = `Your SOC Threat Scanner sign-in code is ${code}. It expires in 10 minutes.`;
   return sendMail(to, subject, text, html);
 }
-async function sendMail(to, subject, text, html) {
+// attachments: [{ filename, content: Buffer, contentType?, cid? }] (cid → inline image referenced as cid:… in the HTML)
+async function sendMail(to, subject, text, html, attachments = []) {
   if (MAILER === 'smtp') {
     const nodemailer = require('nodemailer');
     const t = nodemailer.createTransport({ host: SMTP_HOST, port: SMTP_PORT, secure: SMTP_PORT === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } });
-    try { await t.sendMail({ from: `"${FROM_NAME}" <${FROM_EMAIL}>`, to, subject, text, html }); }
+    try { await t.sendMail({ from: `"${FROM_NAME}" <${FROM_EMAIL}>`, to, subject, text, html, attachments }); }
     catch (e) { throw new Error(`Mail SMTP: ${e.message}`); }
     return;
   }
@@ -174,8 +175,10 @@ async function sendMail(to, subject, text, html) {
     headers: isBrevo ? { 'api-key': BREVO_KEY, 'Content-Type': 'application/json', Accept: 'application/json' }
                      : { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(isBrevo
-      ? { sender: { name: FROM_NAME, email: FROM_EMAIL }, to: [{ email: to }], subject, htmlContent: html, textContent: text }
-      : { from: `${FROM_NAME} <${FROM_EMAIL}>`, to: [to], subject, html, text }),
+      ? { sender: { name: FROM_NAME, email: FROM_EMAIL }, to: String(to).split(',').map(email => ({ email: email.trim() })), subject, htmlContent: html, textContent: text,
+          ...(attachments.length ? { attachment: attachments.filter(a => !a.cid).map(a => ({ name: a.filename, content: Buffer.from(a.content).toString('base64') })) } : {}) }
+      : { from: `${FROM_NAME} <${FROM_EMAIL}>`, to: String(to).split(',').map(x => x.trim()), subject, html, text,
+          ...(attachments.length ? { attachments: attachments.map(a => ({ filename: a.filename, content: Buffer.from(a.content).toString('base64'), ...(a.cid ? { content_id: a.cid } : {}) })) } : {}) }),
   });
   if (!r.ok) throw new Error(`Mail ${MAILER} ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }

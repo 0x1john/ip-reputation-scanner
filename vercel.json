@@ -22,7 +22,8 @@
       "maxDuration": 20
     },
     "api/intel.js": {
-      "maxDuration": 120
+      "maxDuration": 120,
+      "includeFiles": "{assets/**,data/**}"
     }
   },
   "crons": [

@@ -11,9 +11,17 @@
 //   POST /api/intel/watcher              Threats Watcher push from the Kali bridge (Bearer WATCHER_PUSH_SECRET)
 //   GET  /api/intel/keyword?w=           hunting KQL for a Threats Watcher trending word
 //   GET  /api/intel/iocs                 kept IOC store: counts, recent IOCs, watchlist rule KQL
-//   GET  /api/intel/iocs.csv?days=&type= Sentinel watchlist CSV (SearchKey = IndicatorValue)
+//   GET  /api/intel/iocs.csv?days=&type= Sentinel watchlist CSV (SearchKey = IndicatorValue); ?attack=<id> → one attack's IOCs
+//   GET  /api/intel/attack?id=           one attack (curated or report): story, all IOCs, hunting KQL
+//   GET  /api/intel/advisories           vendor PSIRT advisories (Fortinet, Microsoft, Cisco, Palo Alto, Ivanti, Chrome, CISA, ZDI, GitHub)
+//   GET  /api/intel/advisory.pdf?…       Company "Security Advisory" PDF for the filtered advisories
+//   POST /api/intel/advisory/mail {…}    (signed in) e-mail that PDF to me (+ team addresses)
 const intel = require('../intel');
 const auth = require('../auth');
+const advisory = require('../advisory');
+const report = require('../report');
+const CURATED = require('../data/attacks.json').map(c => ({ ...c, published: Date.parse(c.published) || Date.now() }));
+const ADV_CACHE = 'intel/advcache.json';
 
 const STATE = 'intel/state.json';
 const SITE = 'https://ip-reputation-scanner-chi.vercel.app';
@@ -40,10 +48,112 @@ async function loadWatcher() {
 let snapMemo = { at: 0, p: null };
 function cachedBuild() {
   if (snapMemo.p && Date.now() - snapMemo.at < 60e3) return snapMemo.p;
-  snapMemo = { at: Date.now(), p: loadWatcher().then(watcher => intel.build({ watcher }).then(snap => { if (watcher) snap.watcher = watcher; return snap; })) };
+  snapMemo = { at: Date.now(), p: loadWatcher().then(watcher => intel.build({ watcher }).then(snap => {
+    if (watcher) snap.watcher = watcher;
+    snap.curated = CURATED.map(c => attackMeta(c, true));
+    return snap;
+  })) };
   snapMemo.p.catch(() => { snapMemo = { at: 0, p: null }; });
   return snapMemo.p;
 }
+// ───────────────────────── vendor advisories (10-min memo per instance; CVRF / CVE caches persisted in Blob)
+let advMemo = { at: 0, p: null }, advCacheLoaded = false;
+function cachedAdvisories(force) {
+  if (!force && advMemo.p && Date.now() - advMemo.at < 10 * 60e3) return advMemo.p;
+  advMemo = { at: Date.now(), p: (async () => {
+    if (!advCacheLoaded) { advisory.loadCache((await loadKey(ADV_CACHE)).value); advCacheLoaded = true; }
+    const snap = await cachedBuild().catch(() => ({ items: [], attacks: [] }));
+    const auItems = snap.items.filter(i => i.au);
+    const r = await advisory.build({ auText: auItems.map(i => `${i.title} ${i.summary}`).join('\n'), auCves: new Set(auItems.flatMap(i => i.cves || [])),
+      auItems: auItems.map(i => ({ text: `${i.title} ${i.summary}`, published: i.published })) });
+    r.au = { news: auItems.slice(0, 30).map(i => ({ id: i.id, title: i.title, source: i.source, link: i.link, published: i.published, cves: i.cves || [], ai: i.ai || [] })),
+      victims: (snap.attacks || []).filter(a => intel.AU_COUNTRY.test(a.country || '')).slice(0, 50) };
+    if (advisory.cacheDirty()) await auth.kvPut(ADV_CACHE, advisory.exportCache()).catch(() => {});
+    return r;
+  })() };
+  advMemo.p.catch(() => { advMemo = { at: 0, p: null }; });
+  return advMemo.p;
+}
+function advQuery(src) {
+  const g = k => (src instanceof URLSearchParams ? src.get(k) : src[k]);
+  const s = (k, d = '') => String(g(k) ?? d).slice(0, 200);
+  return { vendor: s('vendor'), sev: s('sev', 'high'), days: s('days', '30'), from: s('from'), to: s('to'), q: s('q'), au: s('au'), kev: s('kev'),
+    ai: s('ai'), oss: s('oss', '0'), ids: String(g('ids') || '').slice(0, 4000), label: s('label').slice(0, 60) };
+}
+async function advisoryDoc(q) {
+  const r = await cachedAdvisories();
+  const rows = advisory.filter(r.items, q).sort(advisory.order).slice(0, 150);
+  if (!rows.length) throw new Error('No advisories match these filters');
+  const meta = report.describe(rows, r.publishers, { au: !!+q.au, vendor: q.vendor, label: q.label });
+  return { rows, meta, pdf: await report.advisoryPdf(rows, meta) };
+}
+async function mailAdvisory(to, q, intro) {
+  const { rows, meta, pdf } = await advisoryDoc(q);
+  const logo = require('fs').readFileSync(report.LOGO);
+  const text = `${meta.title} – ${meta.subtitle}\n\n` + rows.map((r, i) => `${i + 1}. ${r.product || r.vendor} – ${r.vulnerability} – ${r.cves.join(', ') || r.ref} – CVSS ${r.cvss ?? 'n/a'} ${r.severity} – ${r.attack} – ${r.action}`).join('\n')
+    + `\n\nReferences: ${meta.links.map(l => l.url).join(' ')}`;
+  await auth.sendMail(to.join(','), `${meta.title}: ${meta.subtitle}`, text,
+    (intro ? `<p style="font-family:Arial,Helvetica,sans-serif;color:#374151">${escH(intro)}</p>` : '') + report.advisoryHtml(rows, meta, 'csologo'),
+    [{ filename: meta.file, content: pdf, contentType: 'application/pdf' }, { filename: 'Company-logo.png', content: logo, contentType: 'image/png', cid: 'csologo' }]);
+  return { rows: rows.length, file: meta.file, to };
+}
+
+// ───────────────────────── attacks (curated + every report that published IOCs)
+const iocTotal = i => Object.values(i || {}).reduce((a, v) => a + v.length, 0);
+function attackMeta(r, pinned) {
+  return { id: r.id, pinned: !!pinned, kind: r.kind || '', title: r.title, link: r.link, source: r.source, published: r.published,
+    summary: String(r.summary || '').slice(0, 420), story: (r.story || []).slice(0, 2), actors: r.actors || [], cves: r.cves || [], ai: r.ai || [], au: !!r.au,
+    iocCount: iocTotal(r.iocs), byType: Object.fromEntries(Object.entries(r.iocs || {}).map(([k, v]) => [k, v.length])) };
+}
+// Feed items that carry IOCs right now (so attacks show before the cron has stored them)
+async function liveReports() {
+  const snap = await cachedBuild().catch(() => ({ items: [] }));
+  return (snap.items || []).filter(it => it.iocCount > 0).map(it => ({ id: it.id, title: it.title, link: it.link, source: it.source, published: it.published,
+    summary: String(it.summary || '').slice(0, 700), story: intel.storyOf(it.summary, 3), actors: it.actorNames || [], cves: (it.cves || []).slice(0, 20),
+    ai: it.ai || [], au: !!it.au, iocs: it.iocs }));
+}
+async function allReports(store) {
+  const out = { ...(store.reports || {}) }, links = new Set(Object.values(out).map(r => r.link));
+  for (const r of await liveReports()) if (!out[r.id] && !links.has(r.link)) out[r.id] = r;
+  return out;
+}
+function upsertReport(store, it) {
+  const r = store.reports[it.id] || { id: it.id, first: Date.now(), iocs: {} };
+  Object.assign(r, { title: it.title, link: it.link, source: it.source, published: it.published, summary: String(it.summary || '').slice(0, 700),
+    actors: it.actorNames || [], cves: (it.cves || []).slice(0, 20), ai: it.ai || [], au: !!it.au, last: Date.now() });
+  const story = it.story && it.story.length ? it.story : intel.storyOf(it.summary, 3);
+  if (story.length && (!r.story || story.length >= r.story.length)) r.story = story;
+  for (const [k, v] of Object.entries(it.iocs || {})) r.iocs[k] = [...new Set([...(r.iocs[k] || []), ...v])].slice(0, 500);
+  store.reports[it.id] = r;
+}
+const TYPE_KEY = Object.fromEntries(Object.entries({ ips: 'ipv4', domains: 'domain', urls: 'url', sha256: 'sha256', sha1: 'sha1', md5: 'md5' }).map(([k, v]) => [v, k]));
+function backfillReports(store) {
+  const linked = new Set([...Object.values(store.reports).map(r => r.link), ...CURATED.map(c => c.link)]);
+  const groups = {};
+  for (const e of Object.values(store.iocs)) { const l = e.refs[0]; if (l && !linked.has(l)) (groups[l] = groups[l] || []).push(e); }
+  for (const [l, es] of Object.entries(groups)) {
+    const id = 'bf' + require('crypto').createHash('sha1').update(l).digest('hex').slice(0, 14);
+    const iocs = {};
+    es.forEach(e => { const k = TYPE_KEY[e.t]; if (k) (iocs[k] = iocs[k] || []).push(e.v); });
+    store.reports[id] = { id, title: es[0].threat, link: l, source: es[0].src, published: Math.min(...es.map(e => e.first)), summary: '', story: [],
+      actors: [], cves: [], ai: [], au: false, first: Math.min(...es.map(e => e.first)), last: Math.max(...es.map(e => e.last)), iocs };
+  }
+}
+function pruneReports(store) {
+  const keep = Object.values(store.reports).filter(r => Date.now() - (r.last || r.published) < IOC_TTL).sort((a, b) => b.published - a.published).slice(0, 400);
+  store.reports = Object.fromEntries(keep.map(r => [r.id, r]));
+}
+function attackCsv(r) {
+  const iso = t => new Date(t || Date.now()).toISOString().slice(0, 19) + 'Z';
+  const rows = [];
+  for (const [k, list] of Object.entries(r.iocs || {})) {
+    const t = k === 'userAgents' ? 'user-agent' : IOC_TYPES[k]; if (!t) continue;
+    for (const v of list) rows.push([v, t, r.title.slice(0, 160), r.source, r.link, iso(r.first || r.published), iso(r.last || r.published), `${r.title.slice(0, 120)} (${r.source})`]);
+  }
+  return ['IndicatorValue,IndicatorType,Threat,Source,Reference,FirstSeen,LastSeen,Description', ...rows.map(x => x.map(csvCell).join(','))].join('\r\n') + '\r\n';
+}
+const attackKql = r => intel.iocKql(r.iocs || {}, `${r.title}\n// ${r.link}`);
+
 const safeEq = (a, b) => { const c = require('crypto'); const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && c.timingSafeEqual(x, y); };
 
 // ───────────────────────── IOC store (kept 90 days, exported as a Sentinel watchlist)
@@ -157,14 +267,17 @@ async function runCron(req) {
       try {
         const a = await intel.article(it.link, `${it.source}: ${it.title}`);
         if (a.iocCount > (it.iocCount || 0)) Object.assign(it, { iocs: a.iocs, iocCount: a.iocCount, kql: a.kql });
+        it.story = intel.storyOf(a.text);
       } catch { /* unreachable article */ }
     }
   }));
   const ist = await loadKey(IOC_KEY);
   const store = ist.value || { iocs: {} };
   let iocAdded = 0;
-  for (const it of snap.items) if (it.iocCount) iocAdded += mergeIocs(store, it.iocs, { threat: it.title.slice(0, 160), source: it.source, link: it.link });
-  pruneIocs(store); store.updated = Date.now();
+  store.reports = store.reports || {};
+  for (const it of snap.items) if (it.iocCount) { iocAdded += mergeIocs(store, it.iocs, { threat: it.title.slice(0, 160), source: it.source, link: it.link }); upsertReport(store, it); }
+  for (const c of CURATED) iocAdded += mergeIocs(store, { ips: c.iocs.ips, domains: c.iocs.domains, urls: c.iocs.urls, sha256: c.iocs.sha256 }, { threat: c.title.slice(0, 160), source: c.source.slice(0, 80), link: c.link });
+  pruneIocs(store); backfillReports(store); pruneReports(store); store.updated = Date.now();
   try { await auth.kvPut(IOC_KEY, store, ist.etag || undefined); } catch { await auth.kvPut(IOC_KEY, store); }
   const newCves = snap.cves.filter(c => c.priority === 'P1' && !state.cves[c.cve]);
   const newReports = snap.items.filter(i => i.iocCount >= 3 && i.kql && !state.items[i.id]);
@@ -190,11 +303,28 @@ async function runCron(req) {
       mailed = to.length;
     } catch (e) { error = e.message; }
   }
+  // vendor advisories: new Critical / actively-exploited ones (≤3 days old) → PDF in the Company template, by e-mail
+  state.adv = state.adv || {};
+  let newAdv = [], advMailed = 0, advError = null;
+  try {
+    const adv = await cachedAdvisories(true);
+    newAdv = adv.items.filter(a => (a.severity === 'Critical' || a.exploited) && (a.publisher !== 'GitHub' || a.ai) && now - a.published < 3 * 864e5 && !state.adv[a.id]);
+    newAdv.forEach(a => { state.adv[a.id] = now; });
+    if (state.advArmed && newAdv.length && to.length && auth.MAILER) {
+      const au = newAdv.filter(a => a.au).length;
+      await mailAdvisory(to, { ids: newAdv.map(a => a.id).join(',') },
+        `${newAdv.length} new critical / actively exploited advisor${newAdv.length > 1 ? 'ies' : 'y'}${au ? ` (${au} relevant to Australia)` : ''} detected ${new Date().toUTCString()}. Hunting KQL for each CVE: ${SITE}/#intel`);
+      advMailed = to.length;
+    }
+  } catch (e) { advError = String(e.message || e).slice(0, 200); }
+  for (const [k, t] of Object.entries(state.adv)) if (now - t > 60 * 864e5) delete state.adv[k];
+  state.advArmed = true;
   state.armed = true; // the first run only records the backlog
   state.lastRun = now;
   try { await saveState(state, st.etag); } catch { await saveState(state); }
   return { newCves: newCves.map(c => c.cve), newReports: newReports.map(i => i.title), newWatch: newWatch.map(x => x.keywords),
-    articlesRead: toRead.length, iocAdded, iocTotal: Object.keys(store.iocs).length, mailed, recipients: to.length, error, buildMs: snap.ms };
+    articlesRead: toRead.length, iocAdded, iocTotal: Object.keys(store.iocs).length, reports: Object.keys(store.reports).length, mailed, recipients: to.length, error, buildMs: snap.ms,
+    newAdvisories: newAdv.map(a => `${a.vendor}: ${a.product} ${a.cves[0] || a.ref}`), advMailed, advError };
 }
 
 async function setSubscription(email, on) {
@@ -315,8 +445,37 @@ module.exports = async (req, res) => {
       const meta = a ? { ...w, ...a, iocs: snap._actorIocs[k] || {}, urls: w.urls } : w;
       return send(200, { word, actor: a || null, kql: intel.keywordKql(a ? a.name : word, meta) }, 'public, s-maxage=120');
     }
+    if (p === '/api/intel/advisories') {
+      const r = await cachedAdvisories();
+      return send(200, r, 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800');
+    }
+    if (p === '/api/intel/advisory.pdf') {
+      const { meta, pdf } = await advisoryDoc(advQuery(u.searchParams));
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `${u.searchParams.get('inline') ? 'inline' : 'attachment'}; filename="${meta.file.replace(/–/g, '-').replace(/[^\w .()-]/g, '')}"; filename*=UTF-8''${encodeURIComponent(meta.file)}`);
+      res.setHeader('Cache-Control', 'public, s-maxage=300');
+      return res.end(pdf);
+    }
+    if (p === '/api/intel/attack') {
+      const id = String(u.searchParams.get('id') || '');
+      const store = (await loadKey(IOC_KEY)).value || { iocs: {}, reports: {} };
+      const r = CURATED.find(c => c.id === id) || (await allReports(store))[id];
+      if (!r) return send(404, { error: 'Unknown attack' });
+      return send(200, { ...r, pinned: !!r.pinned, iocCount: iocTotal(r.iocs), kql: attackKql(r) }, 'public, s-maxage=120');
+    }
     if (p === '/api/intel/iocs' || p === '/api/intel/iocs.csv') {
       const store = (await loadKey(IOC_KEY)).value || { iocs: {} };
+      if (p.endsWith('.csv') && u.searchParams.get('attack')) {
+        const id = u.searchParams.get('attack');
+        const r = CURATED.find(c => c.id === id) || (await allReports(store))[id];
+        if (!r) return send(404, { error: 'Unknown attack' });
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="IOC_${String(r.title).replace(/[^\w]+/g, '_').slice(0, 50)}.csv"`);
+        res.setHeader('Cache-Control', 'public, s-maxage=120');
+        return res.end(attackCsv(r));
+      }
       if (p.endsWith('.csv')) {
         const days = Math.min(90, Math.max(1, parseInt(u.searchParams.get('days'), 10) || 30));
         const type = Object.values(IOC_TYPES).includes(u.searchParams.get('type')) ? u.searchParams.get('type') : '';
@@ -331,7 +490,9 @@ module.exports = async (req, res) => {
       return send(200, { updated: store.updated || null, total: all.length, byType, watchlist: WATCHLIST,
         last24h: all.filter(e => Date.now() - e.first < 864e5).length,
         recent: all.sort((a, b) => b.first - a.first).slice(0, 300).map(e => ({ v: e.v, t: e.t, threat: e.threat, src: e.src, ref: e.refs[0], first: e.first, last: e.last })),
-        rule: watchlistRule() }, 'public, s-maxage=120');
+        rule: watchlistRule(),
+        attacks: [...CURATED.map(c => attackMeta(c, true)), ...Object.values(await allReports(store)).sort((a, b) => b.published - a.published).slice(0, 200).map(r => attackMeta(r))] },
+        'public, s-maxage=120');
     }
     if (p === '/api/intel/cve') return send(200, await intel.cveDetail(String(u.searchParams.get('id') || '').toUpperCase()), 'public, s-maxage=3600, stale-while-revalidate=86400');
     if (p === '/api/intel/article') {
@@ -339,7 +500,7 @@ module.exports = async (req, res) => {
       delete a.text;
       return send(200, a, 'public, s-maxage=3600, stale-while-revalidate=86400');
     }
-    if (p === '/api/intel/config') return send(200, { ai: AI_KEY, mail: !!auth.MAILER, signIn: auth.enabled, alertTo: ALERT_TO.length });
+    if (p === '/api/intel/config') return send(200, { ai: AI_KEY, mail: !!auth.MAILER, signIn: auth.enabled, alertTo: ALERT_TO.length, domain: auth.DOMAIN });
     if (p === '/api/intel/cron') return send(200, await runCron(req));
 
     const who = auth.readToken(req);
@@ -360,6 +521,14 @@ module.exports = async (req, res) => {
       }
       return send(200, { subscribed: !!on, email: who.email });
     }
+    if (p === '/api/intel/advisory/mail' && req.method === 'POST') {
+      if (!who) return send(401, { error: 'Sign in to e-mail advisories' });
+      if (!auth.MAILER) return send(503, { error: 'E-mail is not configured on the server' });
+      if (aiLimited('mail:' + who.email, 15)) return send(429, { error: 'Too many e-mails – try later' });
+      const body = await readBody(req);
+      const extra = (Array.isArray(body.to) ? body.to : String(body.to || '').split(/[,;\s]+/)).map(auth.normEmail).filter(e => e && auth.emailAllowed(e)).slice(0, 10);
+      return send(200, await mailAdvisory([...new Set([who.email, ...extra])], advQuery(body), body.note ? String(body.note).slice(0, 500) : ''));
+    }
     if (p === '/api/intel/ai' && req.method === 'POST') {
       if (!who) return send(401, { error: 'Sign in to use AI rule writing' });
       if (!AI_KEY) return send(503, { error: 'AI is not configured (ANTHROPIC_API_KEY missing on the server)' });
@@ -369,8 +538,8 @@ module.exports = async (req, res) => {
     return send(404, { error: 'Not found' });
   } catch (e) {
     console.error('[intel]', e);
-    const msg = /Bad CVE|Bad URL|Bad keyword|Source not allowed|Nothing to analyse|declined|cut off|Invalid JSON|Body too large/.test(e.message) ? e.message : 'Server error: ' + String(e.message || e).slice(0, 160);
-    if (!res.writableEnded) send(e.message === 'Source not allowed' || e.message.startsWith('Bad') ? 400 : 500, { error: msg });
+    const msg = /No advisories match|Unknown attack|Bad CVE|Bad URL|Bad keyword|Source not allowed|Nothing to analyse|declined|cut off|Invalid JSON|Body too large/.test(e.message) ? e.message : 'Server error: ' + String(e.message || e).slice(0, 160);
+    if (!res.writableEnded) send(/^(Source not allowed|Bad|No advisories match)/.test(e.message) ? 400 : /^Unknown attack/.test(e.message) ? 404 : 500, { error: msg });
   }
 };
-module.exports._t = { watchlistRule, iocCsv, mergeIocs }; // for local tests
+module.exports._t = { watchlistRule, iocCsv, mergeIocs, attackCsv, attackKql, advisoryDoc, cachedAdvisories, backfillReports, upsertReport }; // for local tests

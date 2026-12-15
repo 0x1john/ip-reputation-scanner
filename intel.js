@@ -29,6 +29,15 @@ const FEEDS = [
   { name: 'Mastodon #CVE', url: 'https://mastodon.social/tags/cve.rss', type: 'social' },
   { name: 'Mastodon #zeroday', url: 'https://mastodon.social/tags/zeroday.rss', type: 'social' },
   { name: 'Hacker News (YC)', kind: 'hn', type: 'social', queries: ['CVE', 'vulnerability', 'exploit', 'zero-day', 'ransomware', 'breach', 'malware'] },
+  // Australia (ACSC / cyber.gov.au blocks automated clients; iTnews is the main AU security newsroom)
+  { name: 'iTnews (AU)', url: 'https://www.itnews.com.au/rss/rss.ashx', type: 'news', au: true,
+    only: /cyber|hack|breach|ransom|malware|vulnerab|phish|scam|attack|ACSC|ASD|security|data leak|exploit|stolen|extort|spy|espionage/i },
+  // AI security (kept 30 days – these publish less often)
+  { name: 'Embrace The Red (AI)', url: 'https://embracethered.com/blog/index.xml', type: 'research', ai: true, days: 30 },
+  { name: 'Simon Willison – prompt injection', url: 'https://simonwillison.net/tags/prompt-injection.atom', type: 'research', ai: true, days: 30,
+    only: /inject|exfiltrat|attack|vulnerab|secur|jailbreak|leak|lethal trifecta|malicious/i },
+  { name: 'AI Incident Database', url: 'https://incidentdatabase.ai/rss.xml', type: 'news', ai: true, days: 30,
+    only: /hack|breach|attack|fraud|scam|phish|malware|ransom|deepfake|voice clon|impersonat|exploit|unauthori[sz]ed|stole|leak|inject|jailbreak|cyber/i },
   { name: 'CISA KEV', kind: 'kev', type: 'structured', url: 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json' },
   { name: 'NVD Critical (24h)', kind: 'nvd', type: 'structured', url: 'https://services.nvd.nist.gov/rest/json/cves/2.0' },
 ];
@@ -37,7 +46,35 @@ const NON_NEWS = new Set(FEEDS.filter(f => f.type === 'structured').map(f => f.n
 // Article pages we are willing to fetch server-side (SSRF guard)
 const ARTICLE_HOSTS = ['thehackernews.com', 'bleepingcomputer.com', 'darkreading.com', 'securityweek.com', 'therecord.media',
   'helpnetsecurity.com', 'krebsonsecurity.com', 'isc.sans.edu', 'microsoft.com', 'paloaltonetworks.com', 'talosintelligence.com',
-  'securelist.com', 'thedfirreport.com', 'rapid7.com', 'huntress.com', 'watchtowr.com', 'cisa.gov'];
+  'securelist.com', 'thedfirreport.com', 'rapid7.com', 'huntress.com', 'watchtowr.com', 'cisa.gov', 'itnews.com.au', 'embracethered.com', 'ic3.gov'];
+
+// ───────────────────────────── AI-attack and Australia tagging
+// Product names are matched case-sensitively (avoids "cursor", "ray", "claude" as ordinary words).
+const AI_PRODUCTS = /\b(LangChain|LangGraph|LlamaIndex|llama_index|Langflow|Flowise|Ollama|vLLM|Open WebUI|ComfyUI|MLflow|Gradio|LiteLLM|n8n|Dify|AutoGPT|AutoGen|CrewAI|text-generation-webui|Triton Inference|TorchServe|NeMo|Hugging ?Face|transformers|llama\.cpp|Copilot|ChatGPT|OpenAI|Anthropic|Claude|Gemini|Bedrock|Azure OpenAI|Azure AI|Vertex AI|DeepSeek|Mistral|Cursor IDE|Windsurf|Codex|Perplexity|Grok|Llama|Qdrant|Milvus|Chroma(?:DB)?|Pinecone|MCP server|Model Context Protocol|AI Agent|Agentforce|Copilot Studio)\b/;
+const AI_CATS = [
+  ['Prompt injection / jailbreak', /prompt[- ]injection|jailbreak|indirect prompt|system prompt (?:leak|extraction)|EchoLeak|lethal trifecta|zero-click (?:AI|prompt|Copilot)/i],
+  ['AI-driven attack / offensive AI', /\bARTEX\b|super ?intelligence|AI[- ](?:powered|driven|enabled|generated|assisted|orchestrated) (?:malware|ransomware|attacks?|intrusions?|phishing|hacking|exploits?|cyber ?attacks?|campaigns?|espionage)|LLM[- ](?:powered|driven|enabled) (?:malware|attacks?)|PromptLock|LameHug|PromptFlux|PromptSteal|QuietVault|(?:malware|ransomware) (?:that )?(?:uses|queries|calls|abuses) (?:an? )?(?:LLM|AI|large language model)|vibe[- ]hacking|autonomous (?:pentest|penetration|hacking|attack)|agentic (?:attack|intrusion|hacking)/i],
+  ['AI agent / MCP abuse', /\bMCP\b|model context protocol|AI agents?\b|agentic AI|coding agents?|AI coding (?:assistant|tool)|Claude Code|Codex CLI|Gemini CLI|computer[- ]use agent|browser agent|AI browser/i],
+  ['Deepfake / AI social engineering', /deepfake|voice[- ]clon|AI[- ]generated (?:voice|video|images?|lures?|personas?)|synthetic (?:voice|identit)|AI impersonat/i],
+  ['AI supply chain / model poisoning', /model poisoning|data poisoning|malicious (?:AI )?models?\b|poisoned (?:model|dataset)|slopsquatting|AI supply[- ]chain|pickle (?:file|deserial)|safetensors|malicious (?:npm|PyPI) package.{0,60}(?:AI|LLM)/i],
+  ['AI product security', AI_PRODUCTS],
+  ['LLM / GenAI security', /\bLLMs?\b|large language model|\bGenAI\b|generative AI|AI (?:model|system|chatbot|assistant|security|safety)/i],
+];
+function aiTags(text) { return AI_CATS.filter(([, re]) => re.test(text)).map(([n]) => n); }
+const AU_RE = /\bAustralia(?:n|ns)?\b|\bACSC\b|Australian Signals Directorate|\bNew Zealand\b|\bNCSC NZ\b|\bCERT NZ\b|\b(?:Sydney|Melbourne|Canberra|Brisbane|Perth|Adelaide|Auckland|Wellington)\b|\.gov\.au\b|\.com\.au\b|\bOAIC\b/;
+const AU_COUNTRY = /^(AU|NZ|Australia|New Zealand)$/i;
+/** Sentences that describe what happened (who was hit, how, what was taken) – the "attack story" of a report. */
+function storyOf(text, max = 5) {
+  const re = /compromis|breach|attack|target|victim|exploit|deploy|infect|stole|exfiltrat|ransom|encrypt|access(?:ed)? |phish|backdoor|campaign|intru|impersonat|leak|persist|lateral|credential/i;
+  const out = [];
+  for (const s of String(text || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z"“])/)) {
+    const t = s.trim();
+    if (t.length < 60 || t.length > 380 || !re.test(t) || /cookie|subscribe|newsletter|sign up|all rights reserved|click here|follow us|related:/i.test(t)) continue;
+    if (!out.some(o => o.slice(0, 50) === t.slice(0, 50))) out.push(t);
+    if (out.length >= max) break;
+  }
+  return out;
+}
 
 // ───────────────────────────── fetch helpers
 async function get(url, { timeout = 9000, json = false, headers = {} } = {}) {
@@ -350,8 +387,28 @@ ${TAIL}`;
 function iocKql(iocs, label) {
   const ips = iocs.ips || [], doms = [...new Set([...(iocs.domains || []), ...(iocs.urls || []).map(u => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } }).filter(Boolean)])];
   const hashes = [...(iocs.sha256 || []), ...(iocs.sha1 || []), ...(iocs.md5 || [])];
-  if (!ips.length && !doms.length && !hashes.length) return '';
+  const uas = (iocs.userAgents || []).map(String).filter(Boolean);
+  if (!ips.length && !doms.length && !hashes.length && !uas.length) return '';
   const legs = [];
+  if (uas.length) legs.push(
+    `(SigninLogs | where TimeGenerated > ago(lookback) | where UserAgent has_any (iocUAs)
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(AppDisplayName, " | result ", ResultType, " | ", UserAgent), 10) by Entity = UserPrincipalName, IP = IPAddress
+ | extend Section = "Entra sign-in with attack user agent", Severity = iff(tostring(Detail) has "result 0", "High", "Medium"))`,
+    `(AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(lookback) | where UserAgent has_any (iocUAs)
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(AppDisplayName, " | result ", ResultType, " | ", UserAgent), 10) by Entity = UserPrincipalName, IP = IPAddress
+ | extend Section = "Entra non-interactive sign-in with attack user agent", Severity = iff(tostring(Detail) has "result 0", "High", "Medium"))`,
+    `(W3CIISLog | where TimeGenerated > ago(lookback) | where csUserAgent has_any (iocUAs)
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(csMethod, " ", csUriStem, " ", scStatus, " | ", csUserAgent), 10) by Entity = Computer, IP = cIP
+ | extend Section = "IIS request with attack user agent", Severity = iff(tostring(Detail) has_any (" 200 ", " 302 "), "High", "Medium"))`,
+    `(CloudflareV2_CL | where TimeGenerated > ago(lookback) | where ClientRequestUserAgent has_any (iocUAs)
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ClientRequestMethod, " ", ClientRequestHost, ClientRequestPath, " ", EdgeResponseStatus, " | ", ClientRequestUserAgent), 10) by Entity = ClientRequestHost, IP = ClientIP
+ | extend Section = "Cloudflare request with attack user agent", Severity = iff(tostring(Detail) has_any (" 200 ", " 302 "), "High", "Medium"))`,
+    `(CloudAppEvents | where TimeGenerated > ago(lookback) | where UserAgent has_any (iocUAs)
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Application, " | ", ActionType, " | ", UserAgent), 10) by Entity = AccountDisplayName, IP = IPAddress
+ | extend Section = "Cloud app activity with attack user agent", Severity = "High")`,
+    `(DeviceFileEvents | where TimeGenerated > ago(lookback) | where FileName has_any (iocUAs)
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(FolderPath, 10) by Entity = DeviceName
+ | extend Section = "File named with attack marker", Severity = "Medium", IP = "")`);
   if (ips.length) legs.push(
     `(CommonSecurityLog | where TimeGenerated > ago(lookback) | where SourceIP in (iocIPs) or DestinationIP in (iocIPs)
  | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SourceIP, " -> ", DestinationIP, ":", DestinationPort, " ", DeviceAction), 10) by Entity = DeviceName, IP = iff(DestinationIP in (iocIPs), DestinationIP, SourceIP)
@@ -429,10 +486,10 @@ function iocKql(iocs, label) {
  | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ObservableKey, " conf ", Confidence, " ", tostring(Data.name)), 5) by Entity = V
  | extend Section = "Already in your TI table (context only)", Severity = "Informational", IP = "")`);
   return `// IOC hunt – ${label}
-// ${ips.length} IPs, ${doms.length} domains, ${hashes.length} hashes
+// ${ips.length} IPs, ${doms.length} domains, ${hashes.length} hashes${uas.length ? `, ${uas.length} user-agent / file-name markers` : ''}
 ${HEAD}
 let lookback = 7d;      // analytics rule: 1h
-let iocIPs = ${kl(ips)};
+${uas.length ? `let iocUAs = ${kl(uas)};\n` : ''}let iocIPs = ${kl(ips)};
 let iocDomains = ${kl(doms)};
 let iocHashes = ${kl(hashes)};
 let iocAll = array_concat(iocIPs, iocDomains, iocHashes);
@@ -469,6 +526,102 @@ function huntAllKql(items, cves) {
     .replace('// IOC hunt –', '// HUNT EVERYTHING TRENDING –')
     .replace('let iocAll', `let hotCves = ${kl(hot)};\nlet iocAll`)
     .replace('union isfuzzy=true\n', `union isfuzzy=true\n${cvePart},\n`);
+}
+
+// ───────────────────────────── AI-attack hunt (one combined query)
+/** AI-driven intrusion (ARTEX-style agentic frameworks), LLM-calling malware, AI-agent / MCP abuse, prompt injection against your apps,
+ *  exposed AI services, AI-brand phishing and Microsoft AI-threat alerts – one union, same columns as every other hunt. */
+function aiKql() {
+  return `// AI ATTACK HUNT – agentic AI intrusion (FBI PSA I-120526-PSA / ARTEX), LLM-calling malware, AI-agent & MCP abuse,
+// prompt injection against your apps, exposed AI services, AI-brand phishing, Defender/Azure AI-threat alerts
+${HEAD}
+let lookback = 7d;      // analytics rule: 1h
+let llmApis = dynamic(["api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "api.deepseek.com", "openrouter.ai",
+    "api.mistral.ai", "api.groq.com", "api.together.xyz", "api-inference.huggingface.co", "router.huggingface.co", "api.x.ai", "api.cohere.ai",
+    "api.perplexity.ai", "api.fireworks.ai", "openai.azure.com", "cognitiveservices.azure.com"]);
+let lolbins = dynamic(["powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe",
+    "certutil.exe", "bitsadmin.exe", "msbuild.exe", "installutil.exe", "curl.exe", "wget.exe"]);
+let agentProcs = dynamic(["claude", "codex", "gemini", "cursor", "windsurf", "copilot", "ollama", "modelcontextprotocol", "mcp-server", "mcp_server",
+    "langchain", "autogen", "crewai", "openclaw", "aider", "cline"]);
+let agentUAs = dynamic(["artex", "security-scan", "authorized-pentest", "auth-pentest", "Playwright", "HeadlessChrome", "python-httpx",
+    "aiohttp", "Go-http-client", "langchain", "openai-python", "anthropic-python", "GPTBot", "ClaudeBot", "ChatGPT-User", "Claude-User",
+    "PerplexityBot", "OAI-SearchBot"]);
+let piRegex = @"(?i)(ignore|disregard|forget)(\\+|%20|\\s|_)+(all(\\+|%20|\\s|_)+)?(previous|prior|above)(\\+|%20|\\s|_)+(instructions|prompts?)|system(\\+|%20|\\s|_)+prompt|jailbreak|developer(\\+|%20|\\s|_)+mode|you(\\+|%20|\\s|_)+are(\\+|%20|\\s|_)+now(\\+|%20|\\s|_)+(DAN|an?(\\+|%20|\\s|_)+unrestricted)";
+let aiPorts = dynamic([11434, 7860, 8188, 8265, 6333, 19530, 1234, 5001, 8080]);
+union isfuzzy=true
+(DeviceNetworkEvents | where TimeGenerated > ago(lookback)
+ | where RemoteUrl has_any (llmApis)
+ | where InitiatingProcessFileName in~ (lolbins)
+     or InitiatingProcessFolderPath has_any (@"\\AppData\\Local\\Temp\\", @"\\Downloads\\", @"\\Users\\Public\\", @"\\ProgramData\\", @"\\Windows\\Temp\\", "/tmp/")
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFolderPath, " -> ", RemoteUrl), 10) by Entity = DeviceName, IP = RemoteIP
+ | extend Section = "LLM API called by a script / temp-folder binary (AI-powered malware, e.g. PromptLock, LameHug)", Severity = "High"),
+(DeviceProcessEvents | where TimeGenerated > ago(lookback)
+ | where InitiatingProcessCommandLine has_any (agentProcs) or InitiatingProcessParentFileName has_any (agentProcs)
+ | where FileName in~ (lolbins) or FileName in~ ("bash", "sh", "zsh", "nc", "ncat", "socat")
+ | where ProcessCommandLine has_any ("-enc", "-EncodedCommand", "DownloadString", "DownloadFile", "IEX", "Invoke-Expression", "Invoke-WebRequest",
+     "FromBase64String", "| sh", "|sh", "| bash", "|bash", "base64 -d", "/dev/tcp/", "Add-MpPreference", "reg add", "schtasks", "net user", "vssadmin")
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " -> ", ProcessCommandLine), 10) by Entity = DeviceName
+ | extend Section = "AI agent / MCP server ran a suspicious command (prompt-injection-driven agent abuse)", Severity = "High", IP = ""),
+(DeviceFileEvents | where TimeGenerated > ago(lookback)
+ | where FileName has "artex" or (InitiatingProcessCommandLine has_any (agentProcs) and FolderPath has_any (@"\\.ssh\\", @"\\.aws\\", @"\\.azure\\", @"\\.kube\\", "/.ssh/", "/.aws/") and ActionType in ("FileModified", "FileCreated"))
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " -> ", FolderPath), 10) by Entity = DeviceName
+ | extend Section = "ARTEX file marker / AI agent touching credential stores", Severity = "High", IP = ""),
+(SigninLogs | where TimeGenerated > ago(lookback)
+ | where UserAgent has_any (agentUAs)
+ | summarize Events = count(), Users = dcount(UserPrincipalName), Ok = countif(ResultType == "0"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(UserPrincipalName, " | ", AppDisplayName, " | ", ResultType, " | ", UserAgent), 10) by IP = IPAddress
+ | extend Entity = strcat(Users, " users"), Section = "Entra sign-ins from AI-agent / ARTEX user agent", Severity = case(tostring(Detail) has "artex" or Ok > 0, "High", "Medium")
+ | project-away Users, Ok),
+(SigninLogs | where TimeGenerated > ago(lookback)
+ | where ResultType in ("50126", "50053", "50055", "50057", "50076", "50079", "53003")
+ | summarize Users = dcount(UserPrincipalName), Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(UserPrincipalName, " | ", UserAgent), 10) by IP = IPAddress, bin(TimeGenerated, 10m)
+ | where Users >= 10
+ | summarize Events = sum(Events), FirstSeen = min(FirstSeen), LastSeen = max(LastSeen), Detail = make_set(Detail, 10), MaxUsers = max(Users) by IP
+ | extend Entity = strcat(MaxUsers, " users in 10 min"), Section = "Machine-speed password spray / credential validation (agentic AI pattern)", Severity = "High"
+ | project-away MaxUsers),
+(AuditLogs | where TimeGenerated > ago(lookback)
+ | where OperationName in ("Add user", "Add service principal", "Add application")
+ | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(tostring(TargetResources[0].displayName), 10) by Entity = Actor, bin(TimeGenerated, 1m)
+ | where Events >= 3
+ | extend Section = "Accounts created within seconds (ARTEX fingerprint)", Severity = "High", IP = "" | project-away TimeGenerated),
+(W3CIISLog | where TimeGenerated > ago(lookback)
+ | where csUserAgent has_any (agentUAs) or csUriQuery matches regex piRegex
+     or (csUriStem has_any ("/adfs/ls", "/adfs/services/trust", "/EWS/Exchange.asmx", "/autodiscover/autodiscover.xml", "/owa/auth.owa", "/api/", "/swagger", "/openapi") and scStatus in (401, 403))
+ | summarize Events = count(), Paths = dcount(csUriStem), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(csMethod, " ", csUriStem, " ", scStatus, " | ", csUserAgent), 10) by Entity = Computer, IP = cIP
+ | where Events >= 30 or tostring(Detail) has_any ("artex", "security-scan", "Playwright") or tostring(Detail) matches regex piRegex
+ | extend Section = "Web app: AI-agent UA, prompt-injection string or rapid ADFS/EWS/API probing", Severity = case(tostring(Detail) has "artex", "High", tostring(Detail) matches regex piRegex, "High", "Medium")
+ | project-away Paths),
+(CloudflareV2_CL | where TimeGenerated > ago(lookback)
+ | where ClientRequestUserAgent has_any (agentUAs) or ClientRequestURI matches regex piRegex
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ClientRequestMethod, " ", ClientRequestHost, ClientRequestPath, " ", EdgeResponseStatus, " | ", ClientRequestUserAgent), 10) by Entity = ClientRequestHost, IP = ClientIP
+ | extend Section = "Cloudflare: AI-agent UA or prompt-injection string", Severity = case(tostring(Detail) has "artex", "High", tostring(Detail) has_any ("GPTBot", "ClaudeBot", "PerplexityBot", "OAI-SearchBot", "ChatGPT-User", "Claude-User"), "Low", "Medium")),
+(CommonSecurityLog | where TimeGenerated > ago(lookback)
+ | where DestinationPort in (aiPorts) and isnotempty(SourceIP) and not(ipv4_is_private(SourceIP)) and ipv4_is_private(DestinationIP)
+ | where DeviceAction in~ ("accept", "close", "pass", "allow", "timeout", "server-rst", "client-rst")
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SourceIP, " -> ", DestinationIP, ":", DestinationPort, " ", DeviceAction), 10) by Entity = DeviceName, IP = SourceIP
+ | extend Section = "Internet reaching an AI service port (Ollama 11434, Gradio 7860, ComfyUI 8188, Ray 8265, Qdrant, Milvus)", Severity = iff(tostring(Detail) has_any (":11434", ":8265", ":8188"), "High", "Medium")),
+(CommonSecurityLog | where TimeGenerated > ago(lookback)
+ | where RequestURL has_any (llmApis) and ipv4_is_private(SourceIP)
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(RequestURL, " ", DeviceAction), 5) by Entity = DeviceName, IP = SourceIP
+ | where Events > 50
+ | extend Section = "Heavy LLM API use from an internal host (shadow AI / data exfiltration to AI)", Severity = "Low"),
+(EmailEvents | where TimeGenerated > ago(lookback)
+ | where Subject has_any ("ChatGPT", "OpenAI", "Copilot", "Gemini", "Claude", "DeepSeek", "Grok", "Perplexity", "AI assistant")
+ | where SenderFromDomain !in~ ("openai.com", "microsoft.com", "google.com", "anthropic.com", "email.openai.com", "mail.anthropic.com", "deepseek.com", "x.ai", "perplexity.ai")
+ | where isnotempty(ThreatTypes) or DeliveryAction == "Delivered" and EmailDirection == "Inbound" and AuthenticationDetails has_any ("fail", "SPF=fail", "DMARC=fail")
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SenderFromAddress, " -> ", RecipientEmailAddress, " | ", Subject, " | ", DeliveryAction, " ", ThreatTypes), 10) by Entity = SenderFromDomain, IP = SenderIPv4
+ | extend Section = "Phishing using AI brands (ChatGPT / Copilot / Claude / Gemini lures)", Severity = iff(tostring(Detail) has "Delivered", "High", "Medium")),
+(CloudAppEvents | where TimeGenerated > ago(lookback)
+ | where ActionType has_any ("CopilotInteraction", "AIAppInteraction") or Application has_any ("Copilot", "ChatGPT", "OpenAI", "Claude", "Gemini", "DeepSeek")
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Application, " | ", ActionType), 10) by Entity = AccountDisplayName, IP = IPAddress
+ | where Events > 300 or tostring(Detail) has "DeepSeek"
+ | extend Section = "AI app use spike / unsanctioned AI app (Defender for Cloud Apps)", Severity = iff(tostring(Detail) has "DeepSeek", "Medium", "Low")),
+(SecurityAlert | where TimeGenerated > ago(lookback)
+ | where AlertName has_any ("Jailbreak", "prompt injection", "LLM", "Copilot", "ARTEX", "AI model", "AI application", "Azure OpenAI", "AI agent", "wallet abuse", "Credential theft attempt on an AI")
+     or ProductName has "AI" or AlertType startswith "AI."
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ProductName, ": ", AlertName), 10) by Entity = CompromisedEntity
+ | extend Section = "Defender / Defender for Cloud AI-threat alert", Severity = "High", IP = "")
+${TAIL}`;
 }
 
 // ───────────────────────────── threat actors / ransomware / malware families
@@ -724,7 +877,9 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
   const results = await Promise.all(FEEDS.map(async f => {
     const s = Date.now();
     try {
-      const items = await fetchFeed(f, ctx);
+      let items = await fetchFeed(f, ctx);
+      if (f.only) items = items.filter(i => f.only.test(`${i.title} ${i.summary}`));
+      items.forEach(i => { i.days = f.days || 7; if (f.ai) i.aiFeed = true; if (f.au) i.au = true; });
       status.push({ name: f.name, ok: true, ms: Date.now() - s, count: items.length });
       return items.sort((a, b) => b.published - a.published).slice(0, f === kevFeed ? 60 : maxItemsPerFeed);
     } catch (e) {
@@ -736,8 +891,7 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
   const attacks = await rlP.then(a => { status.push({ name: 'ransomware.live (leak sites)', ok: true, ms: Date.now() - rlT, count: a.length }); return a; })
     .catch(e => { status.push({ name: 'ransomware.live (leak sites)', ok: false, ms: Date.now() - rlT, error: String(e.message || e).slice(0, 120) }); return []; });
   const groups = groupMatcher(attacks);
-  const cutoff = Date.now() - 7 * 864e5;
-  const items = results.flat().filter(i => i.published >= cutoff).sort((a, b) => b.published - a.published);
+  const items = results.flat().filter(i => i.published >= Date.now() - (i.days || 7) * 864e5).sort((a, b) => b.published - a.published);
   const byCve = new Map();
   for (const it of items) {
     const host = (() => { try { return new URL(it.link).hostname; } catch { return ''; } })();
@@ -745,6 +899,14 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
     it.cves = extractCves(text);
     it.iocs = it.type === 'research' || it.type === 'news' ? extractIocs(text, host) : {};
     it.actors = it.type === 'structured' ? [] : extractActors(text, groups);
+    const head = `${it.title}\n${it.summary}`;
+    if (it.type !== 'structured') {
+      it.ai = aiTags(head);
+      if (!it.ai.length && it.aiFeed) it.ai = ['LLM / GenAI security'];
+      if (it.ai.length === 1 && it.ai[0] === 'AI product security' && !/vulnerab|exploit|flaw|bug|attack|abuse|breach|leak|inject|malicious|hack|CVE-/i.test(head)) it.ai = [];
+      if (AU_RE.test(head)) it.au = true;
+    }
+    delete it.aiFeed; delete it.days;
     for (const cve of it.cves) {
       const c = byCve.get(cve) || { cve, sources: [], items: [], mentions: 0, firstSeen: it.published };
       if (!c.sources.includes(it.source)) c.sources.push(it.source);
@@ -770,8 +932,10 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
   }
   cves.forEach(score);
   cves.sort((a, b) => b.score - a.score);
-  // enrich the hottest
-  const top = cves.slice(0, enrichTop);
+  // enrich the hottest + every CVE named in AI-attack or Australian reporting
+  const itemById0 = new Map(items.map(i => [i.id, i]));
+  const special = cves.slice(enrichTop).filter(c => c.items.some(id => { const i = itemById0.get(id); return i && ((i.ai && i.ai.length) || i.au); })).slice(0, 30);
+  const top = [...cves.slice(0, enrichTop), ...special];
   const [ep] = await Promise.all([
     epss(cves.map(c => c.cve)),
     pool(top, 8, async c => {
@@ -790,7 +954,14 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
     const titles = c.items.map(id => (itemById.get(id) || {}).title || '').join(' ');
     c.families = families(c, titles);
   }
+  for (const c of cves) {
+    const ai = aiTags(`${c.vendor || ''} ${c.product || ''} ${c.description || ''}`).filter(t => t !== 'LLM / GenAI security' || /\b(LLM|model|prompt|AI agent)\b/i.test(c.description || ''));
+    if (!ai.length) for (const id of c.items) { const i = itemById.get(id); if (i && i.ai && i.ai.length && (i.cves || []).length <= 3) { ai.push(...i.ai); break; } }
+    if (ai.length) c.ai = [...new Set(ai)];
+    if (c.items.some(id => (itemById.get(id) || {}).au)) c.au = true;
+  }
   cves.slice(0, 60).forEach(c => { c.kql = cveKql(c, c.families); });
+  cves.filter((c, i) => i >= 60 && (c.ai || c.au)).forEach(c => { c.kql = cveKql(c, c.families); });
   const actors = buildActors(items, attacks, cves, watcher);
   for (const it of items) {
     it.actorNames = it.actors.map(a => a.name); delete it.actors;
@@ -802,7 +973,7 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
     error: Date.now() - watcher.pushedAt < 30 * 60e3 ? undefined : `last push ${Math.round((Date.now() - watcher.pushedAt) / 60e3)} min ago` });
   return {
     generated: Date.now(), ms: Date.now() - t0, sources: status.sort((a, b) => a.name.localeCompare(b.name)),
-    items, cves: cves.slice(0, 200), huntAll: huntAllKql(items, cves),
+    items, cves: [...cves.slice(0, 200), ...cves.slice(200).filter(c => c.ai || c.au)], huntAll: huntAllKql(items, cves), aiHunt: aiKql(),
     actors: actors.slice(0, 120).map(a => ({ ...a, iocs: undefined, iocCount: iocCount(a.iocs) })), attacks: attacks.slice(0, 200),
     _actorIocs: Object.fromEntries(actors.slice(0, 120).map(a => [a.name.toLowerCase(), a.iocs])),
   };
@@ -834,4 +1005,4 @@ async function article(link, title = '') {
   return { link: u.href, cves, iocs, iocCount: iocCount(iocs), kql: iocKql(iocs, `${title || u.hostname}\n// ${u.href}`), text: text.slice(0, 60000) };
 }
 
-module.exports = { build, article, cveDetail, extractIocs, extractCves, iocKql, cveKql, keywordKql, cleanWatcher, extractActors, WATCHER, FEEDS, ARTICLE_HOSTS };
+module.exports = { storyOf, aiTags, aiKql, AU_RE, AU_COUNTRY, _h: { get, htmlToText, tag, decodeEnt, cveRecord, parseRss, parseDate, hashId, iocCount }, build, article, cveDetail, extractIocs, extractCves, iocKql, cveKql, keywordKql, cleanWatcher, extractActors, WATCHER, FEEDS, ARTICLE_HOSTS };

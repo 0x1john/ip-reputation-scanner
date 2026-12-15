@@ -19,7 +19,7 @@
 const intel = require('../intel');
 const auth = require('../auth');
 const advisory = require('../advisory');
-const report = require('../report');
+let reportMod; const report = new Proxy({}, { get: (_, k) => (reportMod = reportMod || require('../report'))[k] }); // lazy: pdfkit loads only for PDF/e-mail
 const CURATED = require('../data/attacks.json').map(c => ({ ...c, published: Date.parse(c.published) || Date.now() }));
 const ADV_CACHE = 'intel/advcache.json';
 

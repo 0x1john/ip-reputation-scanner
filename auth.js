@@ -1,4 +1,5 @@
 'use strict';
+// Author: Johnson Patel — SOC Threat Scanner / Company Threat Intel. © 2026 Johnson Patel.
 /*
  * Team sign-in (email OTP) + encrypted API-key vault.
  *
@@ -155,7 +156,8 @@ async function sendOtpEmail(to, code) {
     <h2 style="margin:0 0 8px;color:#111827">Your sign-in code</h2>
     <p style="color:#4b5563;margin:0 0 18px">Use this code to sign in to the SOC Threat Scanner. It expires in 10 minutes.</p>
     <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#1d4ed8;background:#eff6ff;border-radius:10px;padding:14px;text-align:center">${code}</div>
-    <p style="color:#9ca3af;font-size:12px;margin:18px 0 0">If you didn't request this, you can ignore this email.</p></div>`;
+    <p style="color:#9ca3af;font-size:12px;margin:18px 0 0">If you didn't request this, you can ignore this email.</p>
+    <p style="color:#9ca3af;font-size:11px;margin:10px 0 0">SOC Threat Scanner · built by Johnson Patel</p></div>`;
   const subject = `${code} is your SOC Threat Scanner sign-in code`;
   const text = `Your SOC Threat Scanner sign-in code is ${code}. It expires in 10 minutes.`;
   return sendMail(to, subject, text, html);

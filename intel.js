@@ -1,4 +1,5 @@
 'use strict';
+// Author: Johnson Patel — SOC Threat Scanner / Company Threat Intel. © 2026 Johnson Patel.
 // Threat-intel engine: pulls security news / research / exploited-CVE feeds in parallel, extracts CVEs + IOCs,
 // enriches CVEs (CISA KEV, FIRST EPSS, CVE.org CNA+ADP, public PoCs), scores what is trending and builds
 // Microsoft Sentinel KQL (one combined hunting query per threat, `Section` column per data source).

@@ -1,5 +1,7 @@
 # IP Reputation Scanner
 
+*Designed & built by **Johnson Patel***
+
 A browser-based IP reputation scanner that checks IPs against **VirusTotal**, **AbuseIPDB**, and **Cisco Talos** simultaneously.
 
 **[Live Demo →](https://0x1john.github.io/ip-reputation-scanner)**
@@ -91,3 +93,9 @@ Only `@example.com` users can save API keys. They sign in with an emailed 6-digi
 | `ALLOWED_EMAIL_DOMAIN` *(optional)* | defaults to `example.com` |
 
 `GET /api/auth/config` reports whether sign-in is enabled and what is missing.
+
+## Author
+
+**Johnson Patel** — design, development and threat-intel content.
+
+© 2026 Johnson Patel. All rights reserved.

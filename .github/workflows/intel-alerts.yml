@@ -1,4 +1,5 @@
 name: Threat intel alerts
+# Author: Johnson Patel
 # Polls the live feed every 10 minutes; the endpoint e-mails subscribers about new P1 CVEs and IOC reports.
 on:
   schedule:

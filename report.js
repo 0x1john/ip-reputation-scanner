@@ -1,4 +1,5 @@
 'use strict';
+// Author: Johnson Patel — SOC Threat Scanner / Company Threat Intel. © 2026 Johnson Patel.
 // Company "Security Advisory" PDF – same layout as the Word template "Fortinet Security Advisory - October 2026.docx":
 // Company logo (left) + "Protecting Information Data and Systems" (right), centred "Security Advisory" (Arial 22 bold),
 // subtitle "<Vendor> Vulnerabilities – <Month Year>", one bordered table
@@ -9,6 +10,7 @@ const path = require('path');
 
 const LOGO = path.join(__dirname, 'assets', 'Company-logo.png');
 const TAGLINE = path.join(__dirname, 'assets', 'Company-tagline.png');
+const SIGNATURE = { name: 'Johnson Patel', role: 'Company SOC – Threat Intelligence' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 // column widths from the template (twips / 20 → points), table starts 27.25 pt left of the 0.5" margin
 const COLS = [
@@ -48,7 +50,7 @@ const rowCells = (r, i) => [`${i + 1}.`, r.product || r.vendor || '—', r.vulne
 function advisoryPdf(rows, meta) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'LETTER', margins: { top: 36, bottom: 36, left: 36, right: 36 }, bufferPages: true,
-      info: { Title: `${meta.title} – ${meta.subtitle}`, Author: 'Company', Subject: meta.subtitle, Creator: 'Company SOC Threat Intel' } });
+      info: { Title: `${meta.title} – ${meta.subtitle}`, Author: 'Johnson Patel – Company', Subject: meta.subtitle, Creator: 'Company SOC Threat Intel – Johnson Patel' } });
     const chunks = [];
     doc.on('data', c => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);
     const pageW = doc.page.width, bottom = doc.page.height - 36;
@@ -98,6 +100,22 @@ function advisoryPdf(rows, meta) {
       doc.fillColor('#0563C1').text(l.name, { link: l.url, underline: true, continued: i < links.length - 1 });
       if (i < links.length - 1) doc.fillColor('#000').text(', ', { link: null, underline: false, continued: true });
     });
+    // signature + page footer on every page
+    y = doc.y + 18;
+    if (y > bottom - 40) { doc.addPage(); y = 36; }
+    doc.font('Helvetica').fontSize(11).fillColor('#000').text('Regards,', X0, y, { link: null, underline: false });
+    doc.font('Helvetica-Bold').text(SIGNATURE.name, X0, doc.y + 2);
+    doc.font('Helvetica').fillColor('#444').text(SIGNATURE.role, X0, doc.y + 1);
+    const range = doc.bufferedPageRange();
+    for (let p = range.start; p < range.start + range.count; p++) {
+      doc.switchToPage(p);
+      const mb = doc.page.margins.bottom; doc.page.margins.bottom = 0;
+      const fy = doc.page.height - 24;
+      doc.font('Helvetica').fontSize(8).fillColor('#6b7280')
+        .text(`Prepared by ${SIGNATURE.name} · ${SIGNATURE.role}`, 36, fy, { width: pageW - 72, align: 'left', lineBreak: false })
+        .text(`Page ${p - range.start + 1} of ${range.count}`, 36, fy, { width: pageW - 72, align: 'right', lineBreak: false });
+      doc.page.margins.bottom = mb;
+    }
     doc.end();
   });
 }
@@ -116,7 +134,8 @@ function advisoryHtml(rows, meta, logoCid) {
   ${rows.map((r, i) => `<tr>${rowCells(r, i).map((t, j) => td(t, al[j])).join('')}</tr>`).join('\n')}</table>
   <p style="font:16px Arial,Helvetica,sans-serif;margin-top:18px">Please find the attached link${meta.links.length > 1 ? 's' : ''} for your reference:
   ${meta.links.map(l => `<a href="${e(l.url)}">${e(l.name)}</a>`).join(', ')}</p>
+  <p style="font:15px Arial,Helvetica,sans-serif;margin:22px 0 0">Regards,<br><b>${e(SIGNATURE.name)}</b><br><span style="color:#4b5563">${e(SIGNATURE.role)}</span></p>
   <p style="color:#6b7280;font-size:12px">The same advisory is attached as a PDF.</p></div>`;
 }
 
-module.exports = { advisoryPdf, advisoryHtml, describe, LOGO };
+module.exports = { advisoryPdf, advisoryHtml, describe, LOGO, SIGNATURE };

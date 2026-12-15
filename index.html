@@ -1,8 +1,11 @@
 <!DOCTYPE html>
+<!-- SOC Threat Scanner — designed & built by Johnson Patel. © 2026 Johnson Patel. -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="author" content="Johnson Patel">
+<meta name="description" content="SOC Threat Scanner — IP & hash reputation, live threat intel, Sentinel KQL and security advisories. Built by Johnson Patel.">
 <title>SOC Threat Scanner — IP &amp; Hash</title>
 <script>(function(){try{var q=(location.search.match(/[?&]theme=(light|dark)/)||[])[1];var t=q||localStorage.getItem('theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
 <meta name="color-scheme" content="dark light">
@@ -81,6 +84,12 @@ a { color: var(--c-blue); }
 .header-brand { display: flex; flex-direction: column; gap: 8px; }
 .logo { font-size: clamp(1.7rem,3.6vw,2.45rem); font-weight: 900; letter-spacing: -0.045em; background: var(--logo); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; line-height: 1.05; display: inline-flex; align-items: center; gap: 12px; }
 .logo::before { content: ''; width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0; background: var(--logo); box-shadow: 0 6px 18px -4px rgba(99,102,241,.55); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3zm0 5a3 3 0 0 1 1 5.83V16h-2v-3.17A3 3 0 0 1 12 7z'/%3E%3C/svg%3E") center/contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3zm0 5a3 3 0 0 1 1 5.83V16h-2v-3.17A3 3 0 0 1 12 7z'/%3E%3C/svg%3E") center/contain no-repeat; }
+.byline { font-size: 0.74rem; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); margin: -2px 0 2px 46px; }
+.byline b { background: var(--logo); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; font-weight: 800; }
+.site-footer { margin: 34px 0 8px; padding: 16px 4px 4px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.76rem; color: var(--text-muted); }
+.site-footer .sig { font-weight: 700; color: var(--text); }
+.site-footer .sig b { background: var(--logo); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; font-weight: 900; }
+@media (max-width: 700px) { .byline { margin-left: 0; } }
 .logo-sub { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .service-tag { font-size: 0.6rem; font-weight: 700; padding: 3px 9px; border-radius: 20px; letter-spacing: 0.07em; text-transform: uppercase; background: color-mix(in srgb, currentColor 11%, transparent); border: 1px solid color-mix(in srgb, currentColor 30%, transparent); }
 .tag-vt { color: var(--c-green); } .tag-abuse { color: var(--c-amber); } .tag-talos { color: var(--c-blue); } .tag-mb { color: var(--c-red); }
@@ -337,6 +346,7 @@ td.mono, .mono { font-family: 'Cascadia Code','SF Mono',Consolas,monospace; font
 <div class="header">
   <div class="header-brand">
     <div class="logo">SOC Threat Scanner</div>
+    <div class="byline">by <b>Johnson Patel</b></div>
     <div class="logo-sub">
       <span class="service-tag tag-vt">VirusTotal (IP)</span>
       <span class="service-tag tag-abuse">AbuseIPDB</span>
@@ -749,10 +759,17 @@ td.mono, .mono { font-family: 'Cascadia Code','SF Mono',Consolas,monospace; font
   <div class="ti-modal-card card"><button class="btn btn-ghost btn-sm ti-x" onclick="tiClose()">✕</button><div id="tiModalBody"></div></div>
 </div>
 
+<footer class="site-footer">
+  <span class="sig">Designed &amp; built by <b>Johnson Patel</b></span>
+  <span>© <span id="sigYear">2026</span> Johnson Patel · SOC Threat Scanner · Company Threat Intel</span>
+</footer>
+
 </div>
 
 <script>
 'use strict';
+try { document.getElementById('sigYear').textContent = new Date().getFullYear(); } catch (e) {}
+console.log('%cSOC Threat Scanner%c  by Johnson Patel', 'font:800 14px Inter,sans-serif;color:#818cf8', 'font:600 12px Inter,sans-serif;color:#34d399');
 const IS_LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
 const S = {

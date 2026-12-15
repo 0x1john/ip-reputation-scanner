@@ -528,6 +528,52 @@ function huntAllKql(items, cves) {
     .replace('union isfuzzy=true\n', `union isfuzzy=true\n${cvePart},\n`);
 }
 
+/** Daily report hunt: the report's advisory CVEs + IOCs from its Australian stories + top Cloudflare attacker IPs,
+ *  plus attacks against the assets named in open ASM findings – one union, same columns as every other hunt. */
+function reportKql({ items = [], cves = [], ips = [], asm = [] } = {}) {
+  const cveList = [...new Set(cves.map(c => String(c).toUpperCase()).filter(c => /^CVE-\d{4}-\d{4,7}$/.test(c)))];
+  asm.forEach(f => (String(f.exposure || '') + ' ' + String(f.notes || '')).toUpperCase().replace(/CVE-\d{4}-\d{4,7}/g, c => { if (!cveList.includes(c)) cveList.push(c); return c; }));
+  const extraIps = [...new Set(ips.filter(ip => /^\d{1,3}(\.\d{1,3}){3}$/.test(ip)))];
+  const base = huntAllKql([...items, ...(extraIps.length ? [{ iocs: { ips: extraIps } }] : [])], cveList.slice(0, 200).map(cve => ({ cve, priority: 'P1' })))
+    .replace(/^\/\/ (HUNT EVERYTHING TRENDING|IOC hunt) – .*$/m, '// DAILY REPORT HUNT – advisories, Australian incidents, ASM-exposed assets, Cloudflare attackers');
+  const text = asm.map(f => String(f.asset || '')).join(' ')
+    .replace(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.)(\d{1,3})((?:\s*[\/,]\s*\.\d{1,3})+)/g, (m, pre, first, rest) => [pre + first, ...rest.match(/\d{1,3}/g).map(x => pre + x)].join(' ')); // 10.0.0.5 / .6 → 10.0.0.5 10.0.0.6
+  const asmIPs = [...new Set(text.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) || [])];
+  const asmHosts = [...new Set((text.toLowerCase().match(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/g) || []))];
+  const asmNames = [...new Set(text.match(/\b[A-Za-z]{2,}-[A-Za-z0-9-]*\d\b/g) || [])];
+  if (!asmIPs.length && !asmHosts.length && !asmNames.length) return base;
+  const legs = [
+    `(CommonSecurityLog | where TimeGenerated > ago(lookback)
+ | where DestinationIP in (asmIPs) or DestinationHostName in~ (asmHosts) or RequestURL has_any (asmHosts)
+ | where Activity has_any ("ips", "attack", "anomaly", "waf", "exploit", "intrusion") or DeviceEventCategory has_any ("ips", "anomaly", "waf") or AdditionalExtensions has "attack="
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Activity, " | ", DeviceAction, " -> ", DestinationIP, ":", DestinationPort), 10) by Entity = strcat(DeviceName, " -> ", DestinationIP), IP = SourceIP
+ | extend Section = "ASM: IPS / WAF attack on an exposed asset (firewall)", Severity = iff(tostring(Detail) has_any ("accept", "pass", "allow", "detected", "monitor"), "High", "Medium"))`,
+    `(CloudflareV2_CL | where TimeGenerated > ago(lookback)
+ | where tolower(ClientRequestHost) in (asmHosts)
+ | extend Act = tolower(strcat(tostring(column_ifexists("SecurityAction", "")), " ", tostring(column_ifexists("WAFAction", "")), " ", tostring(column_ifexists("SecurityActions", ""))))
+ | where Act has_any ("block", "challenge", "drop", "log")
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ClientRequestMethod, " ", ClientRequestPath, " ", EdgeResponseStatus, " ", Act), 10) by Entity = ClientRequestHost, IP = ClientIP
+ | extend Section = "ASM: Cloudflare security events on an exposed host", Severity = iff(tostring(Detail) has " log", "High", "Medium"))`,
+    `(W3CIISLog | where TimeGenerated > ago(lookback)
+ | where Computer in~ (asmNames) or tolower(csHost) in (asmHosts) or sIP in (asmIPs)
+ | where not(ipv4_is_private(cIP)) or cIP in (asmIPs)
+ | extend U = tolower(strcat(csUriStem, "?", csUriQuery, " ", csUserAgent))
+ | where U matches regex @"(\.\./|%2e%2e|union\s+select|<script|\$\{jndi|httpcontext\.current|cmd(\.exe)?\s*/c|powershell|/etc/passwd|win\.ini|[?&](cmd|exec|shell)=)"
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(csMethod, " ", csUriStem, " ", scStatus), 10) by Entity = Computer, IP = cIP
+ | extend Section = "ASM: exploit payload against an exposed IIS asset", Severity = iff(tostring(Detail) has_any (" 200", " 302", " 500"), "High", "Medium"))`,
+    `(SecurityAlert | where TimeGenerated > ago(lookback)
+ | where CompromisedEntity in~ (asmNames) or CompromisedEntity in~ (asmHosts) or Entities has_any (asmIPs) or Entities has_any (asmHosts) or Entities has_any (asmNames)
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ProductName, ": ", AlertName, " (", AlertSeverity, ")"), 10) by Entity = CompromisedEntity
+ | extend Section = "ASM: security alert on an exposed asset", Severity = "High", IP = "")`,
+    `(DeviceNetworkEvents | where TimeGenerated > ago(lookback)
+ | where DeviceName in~ (asmNames) or LocalIP in (asmIPs)
+ | where ActionType == "InboundConnectionAccepted" and RemoteIPType == "Public"
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " :", LocalPort, " from ", RemoteIP), 10) by Entity = DeviceName
+ | extend Section = "ASM: exposed asset accepting internet connections (Defender)", Severity = "Medium", IP = "")`,
+  ];
+  return base.replace(/\nunion isfuzzy=true\n/, () => `\nlet asmIPs = ${kl(asmIPs)};\nlet asmHosts = ${kl(asmHosts)};\nlet asmNames = ${kl(asmNames)};\nunion isfuzzy=true\n${legs.join(',\n')},\n`);
+}
+
 // ───────────────────────────── AI-attack hunt (one combined query)
 /** AI-driven intrusion (ARTEX-style agentic frameworks), LLM-calling malware, AI-agent / MCP abuse, prompt injection against your apps,
  *  exposed AI services, AI-brand phishing and Microsoft AI-threat alerts – one union, same columns as every other hunt. */
@@ -1017,4 +1063,4 @@ async function article(link, title = '') {
   return { link: u.href, cves, iocs, iocCount: iocCount(iocs), kql: iocKql(iocs, `${title || u.hostname}\n// ${u.href}`), text: text.slice(0, 60000) };
 }
 
-module.exports = { storyOf, aiTags, aiKql, AU_RE, AU_COUNTRY, _h: { get, htmlToText, tag, decodeEnt, cveRecord, parseRss, parseDate, hashId, iocCount }, build, article, cveDetail, extractIocs, extractCves, iocKql, cveKql, keywordKql, cleanWatcher, extractActors, WATCHER, FEEDS, ARTICLE_HOSTS };
+module.exports = { storyOf, aiTags, aiKql, AU_RE, AU_COUNTRY, _h: { get, htmlToText, tag, decodeEnt, cveRecord, parseRss, parseDate, hashId, iocCount }, build, article, cveDetail, extractIocs, extractCves, iocKql, cveKql, keywordKql, reportKql, cleanWatcher, extractActors, WATCHER, FEEDS, ARTICLE_HOSTS };

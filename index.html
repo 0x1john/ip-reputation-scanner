@@ -771,6 +771,7 @@ td.mono, .mono { font-family: 'Cascadia Code','SF Mono',Consolas,monospace; font
           <label class="ti-chk"><input type="checkbox" id="tiRepMed" onchange="tiRenderReport()">Include medium advisories</label>
           <button class="btn btn-primary btn-sm" onclick="tiRepCopy()">⎘ Copy report (paste into e-mail)</button>
           <button class="btn btn-ghost btn-sm" onclick="tiRepPrint()">🖨 Print / save PDF</button>
+          <button class="btn btn-primary btn-sm" onclick="tiRepHunt()">🎯 Hunt this report (one KQL)</button>
           <span class="ti-kv" id="tiRepDue"></span>
         </div>
         <div class="ti-scroll" style="max-height:75vh">
@@ -3074,6 +3075,23 @@ function tiRenderCf() {
 }
 
 // ── tab plumbing, copy / print
+async function tiRepHunt() {
+  const { adv, news, w } = tiRepData();
+  const cves = [...new Set(adv.flatMap(a => a.cves || []))];
+  const itemIds = news.map(n => n.id);
+  const ips = TI.cf && TI.cf.configured ? [...new Set((TI.cf.zones || []).flatMap(z => (z.ips || []).map(x => x.key)))] : [];
+  tiModal('<h3>🎯 Daily report hunt</h3><div class="ti-kv">Building the query…</div>');
+  try {
+    const r = await tiApi('/api/intel/report/kql', { method: 'POST', body: JSON.stringify({ cves, itemIds, ips }) });
+    const c = r.counts;
+    tiModal(`<h3>🎯 Daily report hunt – one KQL</h3>
+      <div class="ti-desc">One query for this report (${tiEsc(w.label)}): <b>${c.cves}</b> advisory CVEs (firewall / IPS, Defender alerts, IDS syslog, vulnerable devices), IOCs from <b>${c.iocReports}</b> of ${c.reports} Australian stories,
+      <b>${c.cfIps}</b> top Cloudflare attacker IPs checked across your other logs${r.asmIncluded ? `, and attacks on the assets in <b>${c.asmFindings}</b> open ASM findings (IPS/WAF hits, Cloudflare events, IIS exploit payloads, alerts, internet-exposed devices)` : ' – sign in to add the ASM-exposed assets'}.
+      Sections a workspace has no table for are skipped.</div>
+      ${tiKqlBlock(r.kql, 'tiRepKql')}
+      <div class="ti-kv">Size ${r.kql.length.toLocaleString()} characters${r.kql.length > 10000 ? ' – over the 10,000-character analytics-rule limit: run it as a hunt in Logs, or narrow the window / include fewer items for a rule' : ' – fits in an analytics rule'}.</div>`);
+  } catch (e) { tiModal(`<h3>🎯 Daily report hunt</h3><div class="ti-kv" style="color:var(--c-red)">${tiEsc(e.message)}</div>`); }
+}
 function tiRepShow() { tiRenderReport(); tiLoadAdv(); tiLoadAsm(); tiLoadCf(); }
 function tiAuthChanged() { TI.asm = null; TI.cf = null; if (TI.pane === 'report') { tiLoadAsm(true); tiLoadCf(true); } }
 function tiRepHtml() {

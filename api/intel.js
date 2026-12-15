@@ -19,6 +19,7 @@
 //   GET  /api/intel/asm                  (signed in) Attack Surface Management findings + scan details (Daily report tab)
 //   POST /api/intel/asm {op,…}           (signed in) upsert | delete | import | scan
 //   GET  /api/intel/cloudflare?hours=    (signed in) Cloudflare external attack trends (needs CLOUDFLARE_API_TOKEN)
+//   POST /api/intel/report/kql {cves,itemIds,ips}  one hunting KQL for the Daily report (+ ASM assets when signed in)
 const intel = require('../intel');
 const auth = require('../auth');
 const advisory = require('../advisory');
@@ -577,6 +578,15 @@ module.exports = async (req, res) => {
       const body = await readBody(req);
       const extra = (Array.isArray(body.to) ? body.to : String(body.to || '').split(/[,;\s]+/)).map(auth.normEmail).filter(e => e && auth.emailAllowed(e)).slice(0, 10);
       return send(200, await mailAdvisory([...new Set([who.email, ...extra])], advQuery(body), body.note ? String(body.note).slice(0, 500) : ''));
+    }
+    if (p === '/api/intel/report/kql' && req.method === 'POST') {
+      const body = await readBody(req, 256 * 1024);
+      const snap = await cachedBuild();
+      const ids = new Set((Array.isArray(body.itemIds) ? body.itemIds : []).map(String).slice(0, 300));
+      const items = snap.items.filter(i => ids.has(i.id));
+      const asm = who ? (((await loadKey(ASM_KEY)).value || {}).findings || []).filter(f => f.status !== 'Done' && f.status !== 'Accepted risk') : [];
+      const kql = intel.reportKql({ items, cves: (Array.isArray(body.cves) ? body.cves : []).slice(0, 300), ips: (Array.isArray(body.ips) ? body.ips : []).map(String).slice(0, 200), asm });
+      return send(200, { kql, counts: { cves: (body.cves || []).length, reports: items.length, iocReports: items.filter(i => i.iocCount).length, asmFindings: asm.length, cfIps: (body.ips || []).length }, asmIncluded: !!who });
     }
     if (p === '/api/intel/asm') {
       if (!who) return send(401, { error: 'Sign in to see ASM findings' });

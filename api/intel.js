@@ -16,9 +16,13 @@
 //   GET  /api/intel/advisories           vendor PSIRT advisories (Fortinet, Microsoft, Cisco, Palo Alto, Ivanti, Chrome, CISA, ZDI, GitHub)
 //   GET  /api/intel/advisory.pdf?…       "Security Advisory" PDF for the filtered advisories
 //   POST /api/intel/advisory/mail {…}    (signed in) e-mail that PDF to me (+ team addresses)
+//   GET  /api/intel/asm                  (signed in) Attack Surface Management findings + scan details (Daily report tab)
+//   POST /api/intel/asm {op,…}           (signed in) upsert | delete | import | scan
+//   GET  /api/intel/cloudflare?hours=    (signed in) Cloudflare external attack trends (needs CLOUDFLARE_API_TOKEN)
 const intel = require('../intel');
 const auth = require('../auth');
 const advisory = require('../advisory');
+const cloudflare = require('../cloudflare');
 let reportMod; const report = new Proxy({}, { get: (_, k) => (reportMod = reportMod || require('../report'))[k] }); // lazy: pdfkit loads only for PDF/e-mail
 const CURATED = require('../data/attacks.json').map(c => ({ ...c, published: Date.parse(c.published) || Date.now() }));
 const ADV_CACHE = 'intel/advcache.json';
@@ -33,6 +37,9 @@ const WATCHER_KEY = 'intel/watcher.json';
 const IOC_KEY = 'intel/iocs.json';
 const WATCHLIST = 'TI_FEED_IOC';
 const IOC_TTL = 90 * 864e5, IOC_MAX = 25000;
+const ASM_KEY = 'intel/asm.json';
+const ASM_SEV = ['Critical', 'High', 'Medium', 'Low', 'Info'];
+const ASM_STATUS = ['Open', 'In progress', 'Done', 'Accepted risk'];
 
 async function loadKey(key) {
   try { const r = await auth.kvGet(key); if (r) return r; } catch { /* not found */ }
@@ -409,6 +416,49 @@ async function aiRule(body) {
   return { ...JSON.parse(text), model: resp.model };
 }
 
+// ───────────────────────── Attack Surface Management findings (team-shared, private Blob)
+const asmTxt = (v, n) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, n);
+const asmPick = (v, list, def) => list.find(x => x.toLowerCase() === String(v || '').trim().toLowerCase()) || def;
+function asmClean(f) {
+  const sevIn = String(f.severity || f.risk || '').split(/[\s(]/)[0];
+  return {
+    id: asmTxt(f.id, 40), found: asmTxt(f.found, 20), asset: asmTxt(f.asset, 300), exposure: asmTxt(f.exposure, 500),
+    severity: asmPick(sevIn, ASM_SEV, 'Medium'), evidence: asmTxt(f.evidence, 2000), remediation: asmTxt(f.remediation, 2000),
+    owner: asmTxt(f.owner, 120), due: asmTxt(f.due, 20), status: asmPick(f.status, ASM_STATUS, 'Open'),
+    source: asmTxt(f.source, 120), notes: asmTxt(f.notes, 2000),
+  };
+}
+function asmNextId(list) {
+  const n = Math.max(0, ...list.map(f => parseInt((/^ASM-(\d+)$/.exec(f.id) || [])[1], 10) || 0));
+  return 'ASM-' + String(n + 1).padStart(3, '0');
+}
+async function asmUpdate(email, body) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const cur = await loadKey(ASM_KEY);
+    const st = cur.value || { scan: {}, findings: [] };
+    const now = Date.now();
+    if (body.op === 'scan') {
+      const s = body.scan || {};
+      st.scan = { started: asmTxt(s.started, 20), tool: asmTxt(s.tool, 120), scope: asmTxt(s.scope, 1000), notes: asmTxt(s.notes, 2000) };
+    } else if (body.op === 'delete') {
+      st.findings = st.findings.filter(f => f.id !== String(body.id || ''));
+    } else if (body.op === 'upsert' || body.op === 'import') {
+      const incoming = (body.op === 'import' ? (Array.isArray(body.findings) ? body.findings : []) : [body.finding || {}]).slice(0, 500).map(asmClean)
+        .filter(f => f.asset || f.exposure);
+      if (!incoming.length) throw new Error('Bad finding: give at least an asset or an exposure');
+      if (body.op === 'import' && body.replace) st.findings = [];
+      for (const f of incoming) {
+        const i = f.id ? st.findings.findIndex(x => x.id === f.id) : -1;
+        if (i >= 0) st.findings[i] = { ...st.findings[i], ...f, updatedBy: email, updatedAt: now };
+        else st.findings.push({ ...f, id: f.id || asmNextId(st.findings), createdBy: email, createdAt: now, updatedBy: email, updatedAt: now });
+      }
+      if (st.findings.length > 1000) throw new Error('Bad finding: limit of 1000 findings reached');
+    } else throw new Error('Bad op');
+    st.updatedBy = email; st.updatedAt = now;
+    try { await auth.kvPut(ASM_KEY, st, cur.etag || undefined); return st; } catch (e) { if (attempt === 2) throw e; }
+  }
+}
+
 // ───────────────────────── router
 module.exports = async (req, res) => {
   const u = new URL(req.url, 'https://local');
@@ -499,7 +549,7 @@ module.exports = async (req, res) => {
       delete a.text;
       return send(200, a, 'public, s-maxage=3600, stale-while-revalidate=86400');
     }
-    if (p === '/api/intel/config') return send(200, { ai: AI_KEY, mail: !!auth.MAILER, signIn: auth.enabled, alertTo: ALERT_TO.length });
+    if (p === '/api/intel/config') return send(200, { ai: AI_KEY, mail: !!auth.MAILER, signIn: auth.enabled, alertTo: ALERT_TO.length, cloudflare: cloudflare.configured() });
     if (p === '/api/intel/cron') return send(200, await runCron(req));
 
     const who = auth.readToken(req);
@@ -528,6 +578,19 @@ module.exports = async (req, res) => {
       const extra = (Array.isArray(body.to) ? body.to : String(body.to || '').split(/[,;\s]+/)).map(auth.normEmail).filter(e => e && auth.emailAllowed(e)).slice(0, 10);
       return send(200, await mailAdvisory([...new Set([who.email, ...extra])], advQuery(body), body.note ? String(body.note).slice(0, 500) : ''));
     }
+    if (p === '/api/intel/asm') {
+      if (!who) return send(401, { error: 'Sign in to see ASM findings' });
+      if (req.method === 'POST') {
+        if (aiLimited('asm:' + who.email, 120)) return send(429, { error: 'Too many changes – try later' });
+        return send(200, await asmUpdate(who.email, await readBody(req, 512 * 1024)));
+      }
+      return send(200, (await loadKey(ASM_KEY)).value || { scan: {}, findings: [] });
+    }
+    if (p === '/api/intel/cloudflare') {
+      if (!who) return send(401, { error: 'Sign in to see Cloudflare trends' });
+      const r = await cloudflare.trends(parseInt(u.searchParams.get('hours'), 10) || 24);
+      return send(200, { ...r, kql: cloudflare.KQL });
+    }
     if (p === '/api/intel/ai' && req.method === 'POST') {
       if (!who) return send(401, { error: 'Sign in to use AI rule writing' });
       if (!AI_KEY) return send(503, { error: 'AI is not configured (ANTHROPIC_API_KEY missing on the server)' });
@@ -537,7 +600,7 @@ module.exports = async (req, res) => {
     return send(404, { error: 'Not found' });
   } catch (e) {
     console.error('[intel]', e);
-    const msg = /No advisories match|Unknown attack|Bad CVE|Bad URL|Bad keyword|Source not allowed|Nothing to analyse|declined|cut off|Invalid JSON|Body too large/.test(e.message) ? e.message : 'Server error'; // details stay in the server log
+    const msg = /No advisories match|Unknown attack|Bad CVE|Bad finding|Bad op|Bad URL|Bad keyword|Source not allowed|Nothing to analyse|declined|cut off|Invalid JSON|Body too large/.test(e.message) ? e.message : 'Server error'; // details stay in the server log
     if (!res.writableEnded) send(/^(Source not allowed|Bad|No advisories match)/.test(e.message) ? 400 : /^Unknown attack/.test(e.message) ? 404 : 500, { error: msg });
   }
 };

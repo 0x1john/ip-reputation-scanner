@@ -168,10 +168,10 @@ async function runCron(req) {
   try { await auth.kvPut(IOC_KEY, store, ist.etag || undefined); } catch { await auth.kvPut(IOC_KEY, store); }
   const newCves = snap.cves.filter(c => c.priority === 'P1' && !state.cves[c.cve]);
   const newReports = snap.items.filter(i => i.iocCount >= 3 && i.kql && !state.items[i.id]);
-  // Threats Watcher AI summaries scored 7/10 or more
+  // Threats Watcher AI summaries rated Critical (9-10/10; Gemini rates most items 8)
   state.watch = state.watch || {};
   const w = await loadWatcher();
-  const newWatch = ((w && w.summaries) || []).filter(x => x.alert >= 7 && x.id && !state.watch[x.id]);
+  const newWatch = ((w && w.summaries) || []).filter(x => x.alert >= 9 && x.id && !state.watch[x.id]).slice(0, 5);
   for (const c of newCves) if (!c.kql) Object.assign(c, await intel.cveDetail(c.cve).catch(() => ({})));
   const now = Date.now();
   newCves.forEach(c => { state.cves[c.cve] = now; });

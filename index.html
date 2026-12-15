@@ -388,7 +388,7 @@ td.mono, .mono { font-family: 'Cascadia Code','SF Mono',Consolas,monospace; font
       <div id="authSignedOut">
         <div class="auth-row">
           <span class="auth-title">🏢 Team sign-in</span>
-          <input id="authEmail" type="email" autocomplete="email" class="key-input auth-input" placeholder="you@example.com" onkeydown="if(event.key==='Enter')authSendCode()">
+          <input id="authEmail" type="email" autocomplete="email" class="key-input auth-input" placeholder="Work email" onkeydown="if(event.key==='Enter')authSendCode()">
           <button class="btn btn-primary btn-sm" id="btnSendOtp" onclick="authSendCode()">Send code</button>
           <span id="authOtpStep" style="display:inline-flex;gap:8px;align-items:center">
             <input id="authCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="key-input auth-input auth-code" placeholder="6-digit code" title="Enter the code from the email" onkeydown="if(event.key==='Enter')authVerify()">
@@ -396,7 +396,7 @@ td.mono, .mono { font-family: 'Cascadia Code','SF Mono',Consolas,monospace; font
           </span>
           <span id="authMsg" style="font-size:0.7rem;color:var(--text-muted)"></span>
         </div>
-        <div class="auth-hint" id="authHint">① Enter your @example.com email → <b>Send code</b> &nbsp;② Type the 6-digit code from the email → <b>Verify</b>. Signed-in users get saved team + personal API keys. Without signing in, keys are kept only in this browser tab.</div>
+        <div class="auth-hint" id="authHint">① Enter your work email → <b>Send code</b> &nbsp;② Type the 6-digit code from the email → <b>Verify</b>. Signed-in users get saved team + personal API keys. Without signing in, keys are kept only in this browser tab.</div>
       </div>
       <div id="authSignedIn" class="hidden">
         <div class="auth-row">
@@ -713,7 +713,7 @@ td.mono, .mono { font-family: 'Cascadia Code','SF Mono',Consolas,monospace; font
           <label class="ti-chk"><input type="checkbox" id="tiAdvOss" onchange="tiRenderAdv()">Open-source packages</label>
         </div>
         <div class="ti-bar" style="padding:0 14px 8px;flex-wrap:wrap">
-          <button class="btn btn-primary btn-sm" onclick="tiAdvPdf(false)">⬇ Export PDF (Company template)</button>
+          <button class="btn btn-primary btn-sm" onclick="tiAdvPdf(false)">⬇ Export PDF</button>
           <button class="btn btn-ghost btn-sm" onclick="tiAdvPdf(true)">👁 Preview</button>
           <input type="text" class="search-input" id="tiAdvTo" placeholder="extra team recipients (optional)" style="max-width:230px">
           <button class="btn btn-ghost btn-sm" id="tiAdvMailBtn" onclick="tiAdvMail()">✉ Email PDF to me</button>
@@ -878,7 +878,7 @@ function renderAuth() {
   document.getElementById('segTeam').classList.toggle('on', AUTH.editing === 'team');
   const tm = AUTH.teamMeta?.updatedBy ? ` Last changed by ${AUTH.teamMeta.updatedBy}.` : '';
   document.getElementById('authEditHint').textContent = AUTH.editing === 'team'
-    ? (AUTH.canEditTeam ? 'Editing TEAM keys — shared with every verified @example.com user.' : 'Team keys are read-only for you (only team admins can change them).') + tm
+    ? (AUTH.canEditTeam ? 'Editing TEAM keys — shared with every verified team member.' : 'Team keys are read-only for you (only team admins can change them).') + tm
     : 'Editing YOUR personal keys — only you can see them. Scans use your keys first, then the team keys.';
   document.getElementById('keyStoreNote').textContent = '🔐 Keys saved encrypted in the team vault';
 }
@@ -2352,7 +2352,9 @@ function notify(type, msg) {
   const el = document.createElement('div');
   const icons = { info: 'ℹ', success: '✓', error: '✕', warn: '⚠' };
   el.className = `notif notif-${type}`;
-  el.innerHTML = `<span style="font-size:0.85rem;flex-shrink:0">${icons[type]||'ℹ'}</span><span>${msg}</span>`;
+  const ic = document.createElement('span'); ic.style.cssText = 'font-size:0.85rem;flex-shrink:0'; ic.textContent = icons[type] || 'ℹ';
+  const tx = document.createElement('span'); tx.textContent = String(msg);   // plain text: server / feed text can never become HTML
+  el.append(ic, tx);
   document.getElementById('notifStack').appendChild(el);
   setTimeout(() => { el.style.transition = 'opacity 0.35s, transform 0.35s'; el.style.opacity = '0'; el.style.transform = 'translateX(110%)'; setTimeout(() => el.remove(), 350); }, 4000);
 }
@@ -2400,7 +2402,7 @@ async function tiConfig() {
   b.textContent = TI.sub ? '✉ Alerts ON (click to stop)' : '✉ Email me alerts';
   b.classList.toggle('btn-primary', !!TI.sub); b.classList.toggle('btn-ghost', !TI.sub);
   document.getElementById('tiNote').innerHTML = `Feeds refresh every minute (26 news &amp; research sources, 10 vendor PSIRTs, ransomware leak sites + your Kali Threats Watcher). Each CVE / report gets <b>one combined Sentinel KQL</b> (union isfuzzy=true, Section column) built for your workspace tables. ` +
-    (AUTH.token ? `Signed in as ${tiEsc(AUTH.email)}.` : `Sign in (API keys panel above) with your @example.com address to get e-mail alerts${TI.cfg && TI.cfg.ai ? ' and AI-written rules' : ''}.`) +
+    (AUTH.token ? `Signed in as ${tiEsc(AUTH.email)}.` : `Sign in (API keys panel above) with your work email to get e-mail alerts${TI.cfg && TI.cfg.ai ? ' and AI-written rules' : ''}.`) +
     (TI.cfg && !TI.cfg.ai ? ' AI rule writing: add ANTHROPIC_API_KEY on Vercel to enable.' : '');
 }
 async function tiLoad(force) {
@@ -2699,7 +2701,7 @@ function tiShowAiHunt() {
   tiModal(`<h3>🎯 AI attack hunt</h3><div class="ti-desc">One query for AI-enabled attacks against you: agentic intrusion frameworks (ARTEX user agents, account bursts, machine-speed spraying, ADFS/EWS/API probing), malware calling LLM APIs, AI agents / MCP servers running suspicious commands, prompt-injection strings sent to your web apps, internet access to AI service ports, AI-brand phishing, unsanctioned AI apps and Defender AI-threat alerts.</div>${tiKqlBlock(TI.snap.aiHunt || '// not available')}`);
 }
 
-// ── Security advisories (Company template)
+// ── Security advisories (PDF / e-mail)
 const TI_SEVR = { Critical: 4, High: 3, Medium: 2, Low: 1, Info: 0 };
 const tiAdvText = a => `${a.vendor} ${a.publisher} ${a.product} ${a.vulnerability} ${a.cves.join(' ')} ${a.title} ${a.summary} ${a.severity} ${a.attack}`;
 const tiAdvOrder = (x, y) => (+!!y.exploited - +!!x.exploited) || (+!!y.au - +!!x.au) || ((TI_SEVR[y.severity] || 0) - (TI_SEVR[x.severity] || 0)) || ((y.cvss || 0) - (x.cvss || 0)) || (y.published - x.published);
@@ -2762,7 +2764,7 @@ function tiAdvPdf(preview, ids) {
   if (preview) window.open(url, '_blank', 'noopener'); else location.href = url;
 }
 async function tiAdvMail(ids) {
-  if (!AUTH.token) { notify('error', 'Sign in first (API keys panel → your @example.com address)'); document.getElementById('apiCard').scrollIntoView({ behavior: 'smooth' }); return; }
+  if (!AUTH.token) { notify('error', 'Sign in first (API keys panel → your work email)'); document.getElementById('apiCard').scrollIntoView({ behavior: 'smooth' }); return; }
   const b = document.getElementById('tiAdvMailBtn'); if (b) b.disabled = true;
   try {
     const body = ids ? { ids: ids.join(',') } : tiAdvQuery();
@@ -2781,7 +2783,7 @@ async function tiOpenAdv(id) {
     <div class="ti-desc"><b>${tiEsc(a.vulnerability)}</b><br>${tiEsc(a.summary || a.title)}</div>
     <div class="ti-kv"><b>Recommended action:</b> ${tiEsc(a.action)}</div>
     <div style="margin-top:6px">${a.cves.map(c => `<span class="ti-chip" data-cve="${tiEsc(c)}">${tiEsc(c)}</span>`).join('')}</div>
-    <div class="ti-actions"><button class="btn btn-primary btn-sm" onclick="tiAdvPdf(false, '${tiEsc(a.id)}')">⬇ PDF (Company template)</button>
+    <div class="ti-actions"><button class="btn btn-primary btn-sm" onclick="tiAdvPdf(false, '${tiEsc(a.id)}')">⬇ PDF</button>
       <button class="btn btn-ghost btn-sm" onclick="tiAdvPdf(true, '${tiEsc(a.id)}')">👁 Preview</button>
       <button class="btn btn-ghost btn-sm" onclick="tiAdvMail(['${tiEsc(a.id)}'])">✉ Email PDF to me</button></div>
     ${a.cves.length ? `<div class="ti-kv" style="margin-top:10px"><b>Sentinel hunting KQL for ${tiEsc(a.cves[0])}</b> – exploit attempts in FortiGate/WAF/IDS logs, alerts, vulnerable devices and post-exploitation behaviour${a.cves.length > 1 ? ' (click the other CVEs above for theirs)' : ''}</div>${tiKqlBlock(kql || '// building…')}` : ''}
@@ -2802,7 +2804,7 @@ function tiShowSources() {
     <div class="ti-kv" style="margin-top:10px">Threats Watcher (Kali) is pushed by the bridge on your VM every 5 min; ransomware.live gives leak-site victims. Not included: detections.ai (no public feed/API), CISA advisories RSS and Reddit (block automated clients — CISA KEV covers exploited CVEs).</div>`);
 }
 async function tiToggleSub() {
-  if (!AUTH.token) { notify('error', 'Sign in first (API keys panel → your @example.com address)'); document.getElementById('apiCard').scrollIntoView({ behavior: 'smooth' }); return; }
+  if (!AUTH.token) { notify('error', 'Sign in first (API keys panel → your work email)'); document.getElementById('apiCard').scrollIntoView({ behavior: 'smooth' }); return; }
   const on = !TI.sub, b = document.getElementById('tiSubBtn'); b.disabled = true;
   try {
     const r = await tiApi('/api/intel/subscribe', { method: 'POST', body: JSON.stringify({ on }) });

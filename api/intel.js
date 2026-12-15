@@ -14,7 +14,7 @@
 //   GET  /api/intel/iocs.csv?days=&type= Sentinel watchlist CSV (SearchKey = IndicatorValue); ?attack=<id> → one attack's IOCs
 //   GET  /api/intel/attack?id=           one attack (curated or report): story, all IOCs, hunting KQL
 //   GET  /api/intel/advisories           vendor PSIRT advisories (Fortinet, Microsoft, Cisco, Palo Alto, Ivanti, Chrome, CISA, ZDI, GitHub)
-//   GET  /api/intel/advisory.pdf?…       Company "Security Advisory" PDF for the filtered advisories
+//   GET  /api/intel/advisory.pdf?…       "Security Advisory" PDF for the filtered advisories
 //   POST /api/intel/advisory/mail {…}    (signed in) e-mail that PDF to me (+ team addresses)
 const intel = require('../intel');
 const auth = require('../auth');
@@ -89,12 +89,11 @@ async function advisoryDoc(q) {
 }
 async function mailAdvisory(to, q, intro) {
   const { rows, meta, pdf } = await advisoryDoc(q);
-  const logo = require('fs').readFileSync(report.LOGO);
   const text = `${meta.title} – ${meta.subtitle}\n\n` + rows.map((r, i) => `${i + 1}. ${r.product || r.vendor} – ${r.vulnerability} – ${r.cves.join(', ') || r.ref} – CVSS ${r.cvss ?? 'n/a'} ${r.severity} – ${r.attack} – ${r.action}`).join('\n')
     + `\n\nReferences: ${meta.links.map(l => l.url).join(' ')}`;
   await auth.sendMail(to.join(','), `${meta.title}: ${meta.subtitle}`, text,
-    (intro ? `<p style="font-family:Arial,Helvetica,sans-serif;color:#374151">${escH(intro)}</p>` : '') + report.advisoryHtml(rows, meta, 'csologo'),
-    [{ filename: meta.file, content: pdf, contentType: 'application/pdf' }, { filename: 'Company-logo.png', content: logo, contentType: 'image/png', cid: 'csologo' }]);
+    (intro ? `<p style="font-family:Arial,Helvetica,sans-serif;color:#374151">${escH(intro)}</p>` : '') + report.advisoryHtml(rows, meta),
+    [{ filename: meta.file, content: pdf, contentType: 'application/pdf' }]);
   return { rows: rows.length, file: meta.file, to };
 }
 
@@ -303,7 +302,7 @@ async function runCron(req) {
       mailed = to.length;
     } catch (e) { error = e.message; }
   }
-  // vendor advisories: new Critical / actively-exploited ones (≤3 days old) → PDF in the Company template, by e-mail
+  // vendor advisories: new Critical / actively-exploited ones (≤3 days old) → advisory PDF, by e-mail
   state.adv = state.adv || {};
   let newAdv = [], advMailed = 0, advError = null;
   try {
@@ -500,7 +499,7 @@ module.exports = async (req, res) => {
       delete a.text;
       return send(200, a, 'public, s-maxage=3600, stale-while-revalidate=86400');
     }
-    if (p === '/api/intel/config') return send(200, { ai: AI_KEY, mail: !!auth.MAILER, signIn: auth.enabled, alertTo: ALERT_TO.length, domain: auth.DOMAIN });
+    if (p === '/api/intel/config') return send(200, { ai: AI_KEY, mail: !!auth.MAILER, signIn: auth.enabled, alertTo: ALERT_TO.length });
     if (p === '/api/intel/cron') return send(200, await runCron(req));
 
     const who = auth.readToken(req);
@@ -538,7 +537,7 @@ module.exports = async (req, res) => {
     return send(404, { error: 'Not found' });
   } catch (e) {
     console.error('[intel]', e);
-    const msg = /No advisories match|Unknown attack|Bad CVE|Bad URL|Bad keyword|Source not allowed|Nothing to analyse|declined|cut off|Invalid JSON|Body too large/.test(e.message) ? e.message : 'Server error: ' + String(e.message || e).slice(0, 160);
+    const msg = /No advisories match|Unknown attack|Bad CVE|Bad URL|Bad keyword|Source not allowed|Nothing to analyse|declined|cut off|Invalid JSON|Body too large/.test(e.message) ? e.message : 'Server error'; // details stay in the server log
     if (!res.writableEnded) send(/^(Source not allowed|Bad|No advisories match)/.test(e.message) ? 400 : /^Unknown attack/.test(e.message) ? 404 : 500, { error: msg });
   }
 };

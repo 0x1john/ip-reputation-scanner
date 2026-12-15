@@ -999,7 +999,19 @@ async function cveDetail(cve, ctxText = '') {
 async function article(link, title = '') {
   let u; try { u = new URL(link); } catch { throw new Error('Bad URL'); }
   if (u.protocol !== 'https:' || !ARTICLE_HOSTS.some(h => u.hostname === h || u.hostname.endsWith('.' + h))) throw new Error('Source not allowed');
-  const text = htmlToText(await get(u.href, { timeout: 10000 }));
+  let target = u.href, html = null;
+  for (let hop = 0; hop < 4 && html === null; hop++) {   // follow redirects by hand: every hop must stay on an allow-listed https publisher
+    const r = await fetch(target, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(10000), redirect: 'manual' });
+    if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
+      const nx = new URL(r.headers.get('location'), target);
+      if (nx.protocol !== 'https:' || !ARTICLE_HOSTS.some(h => nx.hostname === h || nx.hostname.endsWith('.' + h))) throw new Error('Source not allowed');
+      target = nx.href; continue;
+    }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    html = await r.text();
+  }
+  if (html === null) throw new Error('Too many redirects');
+  const text = htmlToText(html);
   const iocs = extractIocs(text, u.hostname);
   const cves = extractCves(text);
   return { link: u.href, cves, iocs, iocCount: iocCount(iocs), kql: iocKql(iocs, `${title || u.hostname}\n// ${u.href}`), text: text.slice(0, 60000) };

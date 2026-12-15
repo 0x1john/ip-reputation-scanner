@@ -1,5 +1,5 @@
 'use strict';
-// Security advisories from the top vendor PSIRTs (fastest official sources), normalised to the Company advisory
+// Security advisories from the top vendor PSIRTs (fastest official sources), normalised to the advisory
 // template columns: Product | Vulnerability | CVE(s) | CVSS | Severity | Attack Type | Recommended Action.
 //   Fortinet PSIRT (RSS + per-advisory CVRF), Microsoft MSRC (update-guide API), Cisco PSIRT (RSS), Palo Alto (JSON),
 //   Ivanti (security-advisory blog), Google Chrome (stable releases), CISA ICS advisories, CISA KEV, ZDI, GitHub (OSS).

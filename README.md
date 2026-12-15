@@ -61,12 +61,12 @@ Talos has no public API. The tool provides a direct link to each IP's Talos page
 
 ## Privacy
 
-API keys are never written to `localStorage`. Signed-out users' keys live only in the current tab (`sessionStorage`). Verified @example.com users' keys are encrypted by the proxy and stored in the team vault (see below). Lookups go through the proxy to the reputation APIs.
+API keys are never written to `localStorage`. Signed-out users' keys live only in the current tab (`sessionStorage`). Verified team members' keys are encrypted by the proxy and stored in the team vault (see below). Lookups go through the proxy to the reputation APIs.
 
 
-## Team sign-in & key vault (@example.com)
+## Team sign-in & key vault
 
-Only `@example.com` users can save API keys. They sign in with an emailed 6-digit code (10-minute expiry, 5 attempts, 60 s resend cooldown, max 6 codes/hour); the session lasts 7 days.
+Only addresses on the allowed company domain (or listed in `ALLOWED_EMAILS`) can sign in and save API keys. They sign in with an emailed 6-digit code (10-minute expiry, 5 attempts, 60 s resend cooldown, max 6 codes/hour); the session lasts 7 days.
 
 - **My keys**: personal, visible only to that user.
 - **Team keys**: shared by every verified user. If `TEAM_ADMINS` is set, only those emails can change them; everyone else sees them read-only.
@@ -88,6 +88,8 @@ Only `@example.com` users can save API keys. They sign in with an emailed 6-digi
 | `BREVO_API_KEY` + `OTP_FROM_EMAIL` | Brevo API key + a verified Brevo sender |
 | `RESEND_API_KEY` + `OTP_FROM_EMAIL` | Resend key + sender on a verified domain |
 | `TEAM_ADMINS` *(optional)* | comma-separated emails allowed to edit team keys |
-| `ALLOWED_EMAIL_DOMAIN` *(optional)* | defaults to `example.com` |
+| `ALLOWED_EMAIL_DOMAIN` | company email domain allowed to sign in (no default; never shown in the UI or API) |
+| `ALLOWED_EMAILS` *(optional)* | extra individual addresses allowed to sign in |
+| `OTP_DAILY_CAP` *(optional)* | max sign-in code e-mails per day, all addresses together (default 100) |
 
-`GET /api/auth/config` reports whether sign-in is enabled and what is missing.
+`GET /api/auth/config` reports only whether sign-in is enabled.

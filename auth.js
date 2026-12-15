@@ -2,7 +2,7 @@
 /*
  * Team sign-in (email OTP) + encrypted API-key vault.
  *
- * Only addresses @ALLOWED_EMAIL_DOMAIN (default example.com) can sign in.
+ * Only addresses @ALLOWED_EMAIL_DOMAIN or listed in ALLOWED_EMAILS can sign in (both set on the server only).
  * Key sets are AES-256-GCM encrypted before they are written to storage
  * (a PRIVATE Vercel Blob store), so storage only ever holds ciphertext.
  * One-time codes are stored hashed (HMAC) in the same private store, so the
@@ -22,11 +22,11 @@ const crypto = require('crypto');
 let blobSdk = null;
 try { blobSdk = require('@vercel/blob'); } catch { /* not installed (e.g. Render) → sign-in disabled there */ }
 
-const DOMAIN      = (process.env.ALLOWED_EMAIL_DOMAIN || 'example.com').toLowerCase().replace(/^@/, '');
-const APP_SECRET  = process.env.APP_SECRET || '';
-const BLOB_TOKEN  = process.env.BLOB_READ_WRITE_TOKEN || '';
 // strip whitespace / CR / BOM that can sneak in when env values are piped in from a shell
 const envClean = name => (process.env[name] || '').replace(/[\s﻿]+/g, '');
+const DOMAIN      = envClean('ALLOWED_EMAIL_DOMAIN').toLowerCase().replace(/^@/, '');   // never sent to the browser
+const APP_SECRET  = process.env.APP_SECRET || '';
+const BLOB_TOKEN  = process.env.BLOB_READ_WRITE_TOKEN || '';
 const SMTP_USER   = envClean('SMTP_USER');
 const SMTP_PASS   = envClean('SMTP_PASS');
 const SMTP_HOST   = envClean('SMTP_HOST') || 'smtp.gmail.com';
@@ -43,6 +43,7 @@ const MAILER = SMTP_USER && SMTP_PASS ? 'smtp' : BREVO_KEY && FROM_EMAIL ? 'brev
 const OTP_TTL_MS     = 10 * 60 * 1000;
 const OTP_RESEND_MS  = 60 * 1000;
 const OTP_MAX_TRIES  = 5;
+const OTP_DAILY_CAP  = parseInt(process.env.OTP_DAILY_CAP || '100', 10);   // all addresses together: stops anyone using sign-in to flood mailboxes
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Shape of a key set: service → max number of keys
@@ -68,7 +69,7 @@ function emailAllowed(e) {
   if (e.length > 254) return false;
   const m = /^([a-z0-9._%+-]+)@([a-z0-9.-]+)$/.exec(e);
   if (!m || m[1].startsWith('.') || m[1].includes('..')) return false;
-  return m[2] === DOMAIN || ALLOWED_EMAILS.includes(e);
+  return (!!DOMAIN && m[2] === DOMAIN) || ALLOWED_EMAILS.includes(e);
 }
 function clientIp(req) {
   return String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
@@ -215,17 +216,17 @@ async function handle(req, u, send) {
   if (!p.startsWith('/api/auth/') && !p.startsWith('/api/vault')) return false;
 
   if (p === '/api/auth/config') {
-    send(200, { enabled, domain: DOMAIN, mailer: MAILER, ...(enabled ? {} : { missing }) });
+    send(200, { enabled });
     return true;
   }
-  if (!enabled) { send(503, { error: `Team sign-in is not configured on the server (missing: ${missing.join(', ')})` }); return true; }
+  if (!enabled) { send(503, { error: 'Sign-in is not available right now' }); return true; }
 
   try {
     // ── request OTP ──
     if (p === '/api/auth/request-otp' && req.method === 'POST') {
       const { email: raw } = await readJson(req);
       const email = normEmail(raw);
-      if (!emailAllowed(email)) { send(403, { error: `Only @${DOMAIN} addresses (or approved accounts) can sign in` }); return true; }
+      if (!emailAllowed(email)) { send(403, { error: 'This email address cannot sign in' }); return true; }
       if (ipLimited(clientIp(req))) { send(429, { error: 'Too many requests — try again later' }); return true; }
       const prevRec = await kvGet(otpPath(email)).catch(() => null);
       const prev = prevRec && prevRec.value;
@@ -237,6 +238,11 @@ async function handle(req, u, send) {
       const winStart = prev && now - (prev.winStart || 0) < 3600000 ? prev.winStart : now;
       const sends = (prev && winStart === prev.winStart ? prev.sends || 0 : 0) + 1;
       if (sends > 6) { send(429, { error: 'Too many codes requested for this address — try again in an hour' }); return true; }
+      const day = new Date().toISOString().slice(0, 10);
+      const gRec = await kvGet('otp/_daily.json').catch(() => null);
+      const g = gRec && gRec.value && gRec.value.day === day ? gRec.value : { day, n: 0 };
+      if (g.n >= OTP_DAILY_CAP) { send(429, { error: 'Sign-in codes are temporarily unavailable — try again tomorrow' }); return true; }
+      await kvPut('otp/_daily.json', { day, n: g.n + 1 }).catch(() => {});
       const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
       await kvPut(otpPath(email), { hash: hmac(`otp:${email}:${code}`).toString('hex'), exp: now + OTP_TTL_MS, tries: 0, sentAt: now, winStart, sends });
       try { await sendOtpEmail(email, code); }

@@ -1,8 +1,34 @@
 {
   "rewrites": [
-    { "source": "/api/auth/:path*", "destination": "/api/team?__p=/api/auth/:path*" },
-    { "source": "/api/vault", "destination": "/api/team?__p=/api/vault" },
-    { "source": "/api/vault/:path*", "destination": "/api/team?__p=/api/vault/:path*" }
+    {
+      "source": "/api/auth/:path*",
+      "destination": "/api/team?__p=/api/auth/:path*"
+    },
+    {
+      "source": "/api/vault",
+      "destination": "/api/team?__p=/api/vault"
+    },
+    {
+      "source": "/api/vault/:path*",
+      "destination": "/api/team?__p=/api/vault/:path*"
+    },
+    {
+      "source": "/api/intel/:path*",
+      "destination": "/api/intel?__p=/api/intel/:path*"
+    }
   ],
-  "functions": { "api/team.js": { "maxDuration": 20 } }
+  "functions": {
+    "api/team.js": {
+      "maxDuration": 20
+    },
+    "api/intel.js": {
+      "maxDuration": 120
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/intel/cron",
+      "schedule": "0 6 * * *"
+    }
+  ]
 }

@@ -197,6 +197,39 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
   .mode-tabs { width: 100%; }
   .mode-tab { flex: 1; justify-content: center; }
 }
+/* ── Threat Intel ── */
+.ti-stats { display:flex; flex-wrap:wrap; gap:18px; margin:6px 0 12px; color:var(--text-muted); font-size:.8rem; }
+.ti-stats b { color:var(--text); font-size:1rem; }
+.ti-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.ti-bar .search-input { flex:1; min-width:200px; }
+.ti-select { background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:var(--radius-sm); padding:.4rem .6rem; font-size:.78rem; }
+.ti-note { color:var(--text-muted); font-size:.74rem; margin-top:8px; }
+.ti-grid { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:16px; }
+@media (max-width:1100px) { .ti-grid { grid-template-columns:1fr; } }
+.ti-scroll { max-height:72vh; overflow:auto; }
+#tiCves tr { cursor:pointer; } #tiCves tr:hover { background:var(--surface-hover); }
+.ti-P1 { color:#f87171; font-weight:800; } .ti-P2 { color:#fbbf24; font-weight:800; } .ti-P3 { color:#34d399; }
+.ti-kev { background:#dc2626; color:#fff; border-radius:4px; padding:0 5px; font-size:.62rem; font-weight:800; margin-left:4px; }
+.ti-itw { background:#7f1d1d; color:#fff; border-radius:4px; padding:0 5px; font-size:.62rem; font-weight:800; margin-left:4px; }
+.ti-prod { max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-muted); }
+.ti-item { padding:10px 14px; border-bottom:1px solid rgba(255,255,255,.06); cursor:pointer; }
+.ti-item:hover { background:var(--surface-hover); }
+.ti-item .t { font-weight:650; font-size:.84rem; }
+.ti-item .m { color:var(--text-muted); font-size:.72rem; margin-top:2px; }
+.ti-chip { display:inline-block; font-size:.66rem; padding:1px 7px; border-radius:10px; border:1px solid var(--border); margin:4px 4px 0 0; color:#93c5fd; cursor:pointer; }
+.ti-chip.ioc { color:#c4b5fd; } .ti-chip.typ { color:var(--text-muted); cursor:default; }
+.ti-modal { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:1000; display:flex; align-items:flex-start; justify-content:center; padding:4vh 2vw; overflow:auto; }
+.ti-modal.hidden { display:none; }
+.ti-modal-card { width:min(1100px,100%); padding:20px 22px; }
+.ti-x { position:absolute; right:14px; top:14px; }
+.ti-modal h3 { margin:0 0 6px; font-size:1.15rem; }
+.ti-kv { color:var(--text-muted); font-size:.78rem; margin:3px 0; } .ti-kv b { color:var(--text); }
+.ti-desc { margin:10px 0; line-height:1.5; font-size:.85rem; }
+.ti-kql { background:#020617; border:1px solid var(--border); border-radius:10px; padding:12px; font:12px/1.5 'SF Mono','Cascadia Code',Consolas,monospace; color:#cbd5e1; white-space:pre; overflow:auto; max-height:55vh; }
+.ti-actions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 8px; align-items:center; }
+.ti-modal ul { margin:6px 0; padding-left:18px; font-size:.8rem; } .ti-modal li { margin:3px 0; }
+.ti-modal a { color:#93c5fd; }
+.ti-ai { border:1px solid rgba(167,139,250,.45); border-radius:12px; padding:12px; margin-top:12px; background:rgba(124,58,237,.08); }
 </style>
 </head>
 <body>
@@ -229,6 +262,7 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
 <div class="mode-tabs">
   <div class="mode-tab active" data-mode="ip" onclick="switchMode('ip')">🌐 IP Reputation</div>
   <div class="mode-tab" data-mode="hash" onclick="switchMode('hash')">#️⃣ Hash Scanner</div>
+  <div class="mode-tab" data-mode="intel" onclick="switchMode('intel')">🛰️ Threat Intel</div>
 </div>
 
 <!-- API Keys -->
@@ -523,6 +557,44 @@ td.mono { font-family: 'SF Mono','Courier New',monospace; font-size: 0.74rem; }
   </div>
 </div>
 
+<!-- THREAT INTEL MODE -->
+<div id="modeIntel" class="hidden">
+  <div class="card mb-4">
+    <div class="section">
+      <div class="section-title"><span>🛰️</span> Threat Intel Feed → Sentinel hunting
+        <span class="badge badge-pending" id="tiUpdated">loading…</span></div>
+      <div class="ti-stats" id="tiStats"></div>
+      <div class="ti-bar">
+        <input type="text" class="search-input" id="tiSearch" placeholder="Filter news / CVEs / vendor…" oninput="tiRender()">
+        <select id="tiSource" class="ti-select" onchange="tiRender()"><option value="">All sources</option></select>
+        <select id="tiPri" class="ti-select" onchange="tiRender()"><option value="">All priorities</option><option>P1</option><option>P2</option><option value="KEV">CISA KEV</option></select>
+        <button class="btn btn-ghost btn-sm" onclick="tiLoad(true)">⟳ Refresh</button>
+        <button class="btn btn-primary btn-sm" onclick="tiShowHuntAll()">🎯 Hunt everything (one KQL)</button>
+        <button class="btn btn-ghost btn-sm" id="tiSubBtn" onclick="tiToggleSub()">✉ Email me alerts</button>
+        <button class="btn btn-ghost btn-sm" onclick="tiShowSources()">Sources</button>
+      </div>
+      <div class="ti-note" id="tiNote"></div>
+    </div>
+  </div>
+  <div class="ti-grid">
+    <div class="card">
+      <div class="section"><div class="section-title"><span>🔥</span> Trending CVEs</div></div>
+      <div class="table-wrap ti-scroll">
+        <table><thead><tr><th>Pri</th><th>Score</th><th>CVE</th><th>Product</th><th>CVSS</th><th>EPSS</th><th>PoC</th><th>Src</th></tr></thead>
+        <tbody id="tiCves"></tbody></table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="section"><div class="section-title"><span>📰</span> Live news &amp; research <span class="badge badge-pending" id="tiNewsCount"></span></div></div>
+      <div class="ti-scroll" id="tiNews"></div>
+    </div>
+  </div>
+</div>
+
+<div class="ti-modal hidden" id="tiModal" onclick="if(event.target===this)tiClose()">
+  <div class="ti-modal-card card"><button class="btn btn-ghost btn-sm ti-x" onclick="tiClose()">✕</button><div id="tiModalBody"></div></div>
+</div>
+
 </div>
 
 <script>
@@ -697,7 +769,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function switchMode(m) {
   document.getElementById('modeIP').classList.toggle('hidden', m !== 'ip');
   document.getElementById('modeHash').classList.toggle('hidden', m !== 'hash');
+  document.getElementById('modeIntel').classList.toggle('hidden', m !== 'intel');
   document.querySelectorAll('.mode-tab').forEach(t => t.classList.toggle('active', t.dataset.mode === m));
+  if (m === 'intel') { tiStart(); if (location.hash !== '#intel') history.replaceState(null, '', '#intel'); }
+  else if (location.hash === '#intel') history.replaceState(null, '', location.pathname + location.search);
 }
 
 function isIP(s) {
@@ -2126,13 +2201,183 @@ async function testProxy() {
   } catch (e) { notify('error', `Proxy unreachable: ${e.message}`); }
 }
 
+
+// ═══════════════════════ THREAT INTEL FEED ═══════════════════════
+const TI = { snap: null, loading: false, loadedAt: 0, timer: null, cfg: null, sub: null, cur: null };
+const tiEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const tiUrl = u => /^https?:\/\//i.test(u || '') ? tiEsc(u) : '#';
+const tiAgo = t => { const s = (Date.now() - t) / 1000; return s < 60 ? Math.floor(s) + 's' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd'; };
+async function tiApi(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (AUTH.token) headers.Authorization = 'Bearer ' + AUTH.token;
+  const r = await fetch(`${authBase()}${path}`, { ...opts, headers });
+  let d = {}; try { d = await r.json(); } catch {}
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+function tiStart() {
+  if (!TI.snap && !TI.loading) tiLoad();
+  if (!TI.timer) TI.timer = setInterval(() => { if (!document.getElementById('modeIntel').classList.contains('hidden')) tiLoad(); }, 60000);
+  tiConfig();
+}
+async function tiConfig() {
+  try { TI.cfg = await tiApi('/api/intel/config'); } catch { TI.cfg = {}; }
+  if (AUTH.token) { try { TI.sub = (await tiApi('/api/intel/subscription')).subscribed; } catch { TI.sub = null; } }
+  const b = document.getElementById('tiSubBtn');
+  b.textContent = TI.sub ? '✉ Alerts ON (click to stop)' : '✉ Email me alerts';
+  b.classList.toggle('btn-primary', !!TI.sub); b.classList.toggle('btn-ghost', !TI.sub);
+  document.getElementById('tiNote').innerHTML = `Feeds refresh every minute (21 sources in parallel). Each CVE / report gets <b>one combined Sentinel KQL</b> (union isfuzzy=true, Section column) built for your workspace tables. ` +
+    (AUTH.token ? `Signed in as ${tiEsc(AUTH.email)}.` : `Sign in (API keys panel above) with your @example.com address to get e-mail alerts${TI.cfg && TI.cfg.ai ? ' and AI-written rules' : ''}.`) +
+    (TI.cfg && !TI.cfg.ai ? ' AI rule writing: add ANTHROPIC_API_KEY on Vercel to enable.' : '');
+}
+async function tiLoad(force) {
+  if (TI.loading) return; TI.loading = true;
+  const u = document.getElementById('tiUpdated'); u.textContent = 'updating…';
+  try {
+    TI.snap = await tiApi('/api/intel/feed' + (force ? `?t=${Math.floor(Date.now() / 60000)}` : ''));
+    TI.loadedAt = Date.now();
+    const srcSel = document.getElementById('tiSource'), cur = srcSel.value;
+    srcSel.innerHTML = '<option value="">All sources</option>' + TI.snap.sources.map(s => `<option ${s.name === cur ? 'selected' : ''}>${tiEsc(s.name)}</option>`).join('');
+    tiRender();
+    u.textContent = `updated ${new Date(TI.snap.generated).toLocaleTimeString()}`;
+  } catch (e) { u.textContent = 'error: ' + e.message; }
+  finally { TI.loading = false; }
+}
+function tiRender() {
+  const s = TI.snap; if (!s) return;
+  const q = document.getElementById('tiSearch').value.trim().toLowerCase();
+  const src = document.getElementById('tiSource').value, pri = document.getElementById('tiPri').value;
+  const kev = s.cves.filter(c => c.kev).length, p1 = s.cves.filter(c => c.priority === 'P1').length;
+  const day = s.items.filter(i => Date.now() - i.published < 864e5).length, iocR = s.items.filter(i => i.iocCount).length;
+  const okSrc = s.sources.filter(x => x.ok).length;
+  document.getElementById('tiStats').innerHTML = `<span><b>${s.items.length}</b> items (${day} in 24h)</span><span><b>${s.cves.length}</b> CVEs</span>
+    <span><b class="ti-P1">${p1}</b> P1</span><span><b>${kev}</b> in CISA KEV</span><span><b>${iocR}</b> reports with IOCs</span>
+    <span><b>${okSrc}/${s.sources.length}</b> sources OK · built in ${(s.ms / 1000).toFixed(1)}s</span>`;
+  const cves = s.cves.filter(c => (!pri || (pri === 'KEV' ? c.kev : c.priority === pri)) &&
+    (!q || `${c.cve} ${c.vendor || ''} ${c.product || ''} ${c.description || ''}`.toLowerCase().includes(q)) &&
+    (!src || (c.sources || []).includes(src)));
+  document.getElementById('tiCves').innerHTML = cves.map(c => `<tr data-cve="${tiEsc(c.cve)}">
+    <td class="ti-${c.priority}">${c.priority}</td><td>${c.score}</td>
+    <td class="mono">${tiEsc(c.cve)}${c.kev ? '<span class="ti-kev">KEV</span>' : ''}${(c.exploitation || '') === 'active' ? '<span class="ti-itw">ITW</span>' : ''}</td>
+    <td class="ti-prod" title="${tiEsc(`${c.vendor || ''} ${c.product || ''}`)}">${tiEsc(c.product || c.vendor || '—')}</td>
+    <td>${c.cvss ?? ''}</td><td>${c.epss != null ? (c.epss * 100).toFixed(1) + '%' : ''}</td>
+    <td>${(c.pocs || []).length ? '⚠ ' + c.pocs.length : ''}</td><td>${(c.sources || []).length}</td></tr>`).join('') || '<tr><td colspan="8" style="color:var(--text-muted)">No CVEs match</td></tr>';
+  const items = s.items.filter(i => (!src || i.source === src) && (!q || `${i.title} ${i.summary} ${(i.cves || []).join(' ')}`.toLowerCase().includes(q)) &&
+    (!pri || (i.cves || []).some(id => { const c = s.cves.find(x => x.cve === id); return c && (pri === 'KEV' ? c.kev : c.priority === pri); })));
+  document.getElementById('tiNewsCount').textContent = items.length;
+  document.getElementById('tiNews').innerHTML = items.slice(0, 300).map(i => `<div class="ti-item" data-item="${tiEsc(i.id)}">
+    <div class="t">${tiEsc(i.title)}</div>
+    <div class="m">${tiEsc(i.source)} · ${tiAgo(i.published)} ago</div>
+    <div>${i.iocCount ? `<span class="ti-chip ioc">${i.iocCount} IOCs</span>` : ''}${(i.cves || []).slice(0, 6).map(c => `<span class="ti-chip" data-cve="${tiEsc(c)}">${tiEsc(c)}</span>`).join('')}</div></div>`).join('');
+}
+function tiModal(html) { document.getElementById('tiModalBody').innerHTML = html; document.getElementById('tiModal').classList.remove('hidden'); }
+function tiClose() { document.getElementById('tiModal').classList.add('hidden'); TI.cur = null; }
+function tiKqlBlock(kql, id = 'tiKql') {
+  return `<div class="ti-actions">
+    <button class="btn btn-primary btn-sm" onclick="tiCopy('${id}', false)">⎘ Copy hunting KQL (7d)</button>
+    <button class="btn btn-ghost btn-sm" onclick="tiCopy('${id}', true)">⎘ Copy as analytics rule (1h)</button>
+    <span class="ti-kv">Paste in Sentinel → Logs. For a rule: Analytics → Create → Scheduled, run every 1h, look back 1h; entities: Host = Entity, IP = IP.</span></div>
+    <pre class="ti-kql" id="${id}">${tiEsc(kql)}</pre>`;
+}
+function tiCopy(id, asRule) {
+  let t = document.getElementById(id).textContent;
+  if (asRule) t = t.replace(/let lookback = \d+[dhm];/, 'let lookback = 1h;');
+  navigator.clipboard.writeText(t).then(() => notify('success', asRule ? 'Analytics-rule KQL copied (lookback 1h)' : 'Hunting KQL copied'));
+}
+function tiCveHtml(c) {
+  const items = (TI.snap ? TI.snap.items : []).filter(i => (i.cves || []).includes(c.cve));
+  return `<h3>${tiEsc(c.cve)} <span class="ti-${c.priority}">${c.priority || ''}</span>${c.kev ? '<span class="ti-kev">CISA KEV</span>' : ''}${(c.exploitation || '') === 'active' ? '<span class="ti-itw">EXPLOITED</span>' : ''}</h3>
+    <div class="ti-kv"><b>${tiEsc(c.vendor || '')}</b> ${tiEsc(c.product || '')}</div>
+    <div class="ti-kv">CVSS <b>${c.cvss ?? 'n/a'}</b> ${tiEsc(c.vector || '')} · EPSS <b>${c.epss != null ? (c.epss * 100).toFixed(2) + '%' : 'n/a'}</b> · CWE <b>${tiEsc(c.cwe || '—')}</b> · score <b>${c.score ?? ''}</b> · behaviour sections: <b>${tiEsc((c.families || []).join(', ') || 'none')}</b></div>
+    ${c.kev ? `<div class="ti-kv">KEV since <b>${tiEsc(c.kevDate)}</b> · ransomware: <b>${tiEsc(c.ransomware)}</b> · action: ${tiEsc(c.kevAction || '')}</div>` : ''}
+    <div class="ti-desc">${tiEsc(c.description || '')}</div>
+    <div class="ti-kv">Links: <a target="_blank" rel="noopener" href="https://nvd.nist.gov/vuln/detail/${tiEsc(c.cve)}">NVD</a> · <a target="_blank" rel="noopener" href="https://www.cve.org/CVERecord?id=${tiEsc(c.cve)}">CVE.org</a>
+      ${(c.pocs || []).slice(0, 5).map(p => ` · <a target="_blank" rel="noopener" href="${tiUrl(p.url)}">PoC ★${p.stars}</a>`).join('')}</div>
+    ${items.length ? `<div class="ti-kv" style="margin-top:10px"><b>Coverage (${items.length})</b></div><ul>${items.slice(0, 12).map(i => `<li><a target="_blank" rel="noopener" href="${tiUrl(i.link)}">${tiEsc(i.title)}</a> <span class="ti-kv">— ${tiEsc(i.source)}, ${tiAgo(i.published)} ago</span></li>`).join('')}</ul>` : ''}
+    <div class="ti-kv" style="margin-top:12px"><b>Sentinel hunting query</b> – one query, every data source as a Section</div>
+    ${tiKqlBlock(c.kql || '// building…')}
+    ${tiAiBlock({ cve: c.cve, links: items.filter(i => i.type === 'news' || i.type === 'research').slice(0, 3).map(i => i.link), title: c.cve })}`;
+}
+function tiAiBlock(payload) {
+  TI.cur = payload;
+  const can = TI.cfg && TI.cfg.ai && AUTH.token;
+  return `<div class="ti-ai"><div class="ti-actions" style="margin:0"><button class="btn btn-primary btn-sm" id="tiAiBtn" ${can ? '' : 'disabled'} onclick="tiAi()">✨ Write tailored rule with Claude</button>
+    <span class="ti-kv">${can ? 'Claude reads the advisory + reports and writes exploit-specific KQL for your tables (~30–60 s).' : !AUTH.token ? 'Sign in to use AI rule writing.' : 'AI is off: add ANTHROPIC_API_KEY on Vercel.'}</span></div><div id="tiAiOut"></div></div>`;
+}
+async function tiAi() {
+  const b = document.getElementById('tiAiBtn'), out = document.getElementById('tiAiOut');
+  b.disabled = true; b.textContent = '✨ Claude is writing the rule…';
+  try {
+    const r = await tiApi('/api/intel/ai', { method: 'POST', body: JSON.stringify(TI.cur) });
+    out.innerHTML = `<h3 style="margin-top:12px">${tiEsc(r.title)} <span class="badge badge-pending">${tiEsc(r.severity)}</span></h3>
+      <div class="ti-desc">${tiEsc(r.summary)}</div>
+      <div class="ti-kv">MITRE: <b>${tiEsc((r.tactics || []).join(', '))}</b> · ${tiEsc((r.techniques || []).join(', '))}</div>
+      <ul>${(r.what_it_detects || []).map(x => `<li>${tiEsc(x)}</li>`).join('')}</ul>
+      ${tiKqlBlock(r.query, 'tiAiKql')}
+      <div class="ti-kv"><b>False positives:</b> ${tiEsc(r.false_positives)}</div><div class="ti-kv"><b>Tuning:</b> ${tiEsc(r.tuning)}</div>
+      <div class="ti-kv">AI-written (${tiEsc(r.model)}) – run it in Logs and review before creating a rule.</div>`;
+    b.textContent = '✨ Write again';
+  } catch (e) { out.innerHTML = `<div class="ti-kv" style="color:#f87171">${tiEsc(e.message)}</div>`; b.textContent = '✨ Write tailored rule with Claude'; }
+  finally { b.disabled = false; }
+}
+async function tiOpenCve(id) {
+  let c = TI.snap && TI.snap.cves.find(x => x.cve === id);
+  tiModal(tiCveHtml(c || { cve: id }));
+  if (!c || !c.kql) {
+    try { const d = await tiApi('/api/intel/cve?id=' + encodeURIComponent(id)); c = { ...(c || {}), ...d, priority: (c && c.priority) || d.priority, score: (c && c.score) || d.score }; if (TI.cur && TI.cur.cve === id) tiModal(tiCveHtml(c)); }
+    catch (e) { notify('error', e.message); }
+  }
+}
+async function tiOpenItem(id) {
+  const it = TI.snap.items.find(x => x.id === id); if (!it) return;
+  const iocList = it2 => Object.entries(it2.iocs || {}).map(([k, v]) => `<div class="ti-kv"><b>${tiEsc(k)}</b> (${v.length}): ${tiEsc(v.slice(0, 25).join(', '))}${v.length > 25 ? ' …' : ''}</div>`).join('');
+  const render = (it2, loading) => `<h3>${tiEsc(it.title)}</h3>
+    <div class="ti-kv">${tiEsc(it.source)} · ${tiAgo(it.published)} ago · <a target="_blank" rel="noopener" href="${tiUrl(it.link)}">open article ↗</a>${it.hn ? ` · <a target="_blank" rel="noopener" href="${tiUrl(it.hn)}">HN thread</a>` : ''}</div>
+    <div class="ti-desc">${tiEsc(it.summary)}</div>
+    <div>${(it2.cves || it.cves || []).map(c => `<span class="ti-chip" data-cve="${tiEsc(c)}">${tiEsc(c)}</span>`).join('')}</div>
+    ${iocList(it2) ? `<div class="ti-kv" style="margin-top:10px"><b>IOCs</b></div>${iocList(it2)}` : `<div class="ti-kv" style="margin-top:10px">${loading ? 'Reading the full article for IOCs…' : 'No published IOCs found in this article.'}</div>`}
+    ${it2.kql ? `<div class="ti-kv" style="margin-top:12px"><b>Sentinel IOC hunt</b> – one query across firewall, endpoints, IIS, Cloudflare, sign-ins, M365, Azure, e-mail, DNS</div>${tiKqlBlock(it2.kql)}` : ''}
+    ${tiAiBlock({ link: it.link, title: it.title, cve: (it.cves || [])[0] })}`;
+  tiModal(render(it, true));
+  try {
+    const a = await tiApi(`/api/intel/article?url=${encodeURIComponent(it.link)}&title=${encodeURIComponent(it.title)}`);
+    if (a.iocCount >= (it.iocCount || 0)) tiModal(render({ ...a, cves: [...new Set([...(it.cves || []), ...a.cves])] }, false));
+    else tiModal(render(it, false));
+  } catch { tiModal(render(it, false)); }
+}
+function tiShowHuntAll() {
+  if (!TI.snap) return;
+  tiModal(`<h3>🎯 Hunt everything trending</h3><div class="ti-desc">One query: every IOC published in the current feed plus every P1/P2 CVE, across all your log sources. Run it daily, or save it as a 1h analytics rule.</div>${tiKqlBlock(TI.snap.huntAll)}`);
+}
+function tiShowSources() {
+  if (!TI.snap) return;
+  tiModal(`<h3>Sources</h3><div class="table-wrap"><table><thead><tr><th>Source</th><th>Status</th><th>Items</th><th>ms</th></tr></thead><tbody>${TI.snap.sources.map(s => `<tr><td>${tiEsc(s.name)}</td><td style="color:${s.ok ? '#34d399' : '#f87171'}">${s.ok ? '✔ ok' : '✖ ' + tiEsc(s.error)}</td><td>${s.count ?? ''}</td><td>${s.ms}</td></tr>`).join('')}</tbody></table></div>
+    <div class="ti-kv" style="margin-top:10px">Not included: detections.ai (no public feed/API), CISA advisories RSS and Reddit (block automated clients — CISA KEV covers exploited CVEs).</div>`);
+}
+async function tiToggleSub() {
+  if (!AUTH.token) { notify('error', 'Sign in first (API keys panel → your @example.com address)'); document.getElementById('apiCard').scrollIntoView({ behavior: 'smooth' }); return; }
+  const on = !TI.sub, b = document.getElementById('tiSubBtn'); b.disabled = true;
+  try {
+    const r = await tiApi('/api/intel/subscribe', { method: 'POST', body: JSON.stringify({ on }) });
+    TI.sub = r.subscribed;
+    notify('success', on ? `Alerts on — confirmation sent to ${r.email}` : 'Alerts off');
+  } catch (e) { notify('error', e.message); }
+  finally { b.disabled = false; tiConfig(); }
+}
+document.addEventListener('click', e => {
+  const chip = e.target.closest('[data-cve]'); if (chip && chip.closest('#modeIntel, #tiModal')) { e.stopPropagation(); return tiOpenCve(chip.dataset.cve); }
+  const it = e.target.closest('[data-item]'); if (it) return tiOpenItem(it.dataset.item);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') tiClose(); });
+
 document.addEventListener('DOMContentLoaded', () => {
   loadSettings();
   renderKeys();
   updateIPCount();
   updateHashCount();
   rebuildKeyManagers();
-  authInit();
+  authInit().then(() => { if (TI.cfg) tiConfig(); });
+  if (location.hash === '#intel') switchMode('intel');
   if (IS_LOCAL) notify('success', '🟢 Proxy active');
 });
 </script>

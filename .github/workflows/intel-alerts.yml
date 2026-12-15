@@ -1,0 +1,14 @@
+name: Threat intel alerts
+# Polls the live feed every 10 minutes; the endpoint e-mails subscribers about new P1 CVEs and IOC reports.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Trigger alert check
+        run: curl -fsS --max-time 150 https://ip-reputation-scanner-chi.vercel.app/api/intel/cron

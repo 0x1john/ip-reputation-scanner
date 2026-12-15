@@ -158,6 +158,9 @@ async function sendOtpEmail(to, code) {
     <p style="color:#9ca3af;font-size:12px;margin:18px 0 0">If you didn't request this, you can ignore this email.</p></div>`;
   const subject = `${code} is your SOC Threat Scanner sign-in code`;
   const text = `Your SOC Threat Scanner sign-in code is ${code}. It expires in 10 minutes.`;
+  return sendMail(to, subject, text, html);
+}
+async function sendMail(to, subject, text, html) {
   if (MAILER === 'smtp') {
     const nodemailer = require('nodemailer');
     const t = nodemailer.createTransport({ host: SMTP_HOST, port: SMTP_PORT, secure: SMTP_PORT === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } });
@@ -299,4 +302,4 @@ async function handle(req, u, send) {
   }
 }
 
-module.exports = { handle, enabled, missing, DOMAIN, MAILER };
+module.exports = { handle, enabled, missing, DOMAIN, MAILER, sendMail, readToken, kvGet, kvPut, emailAllowed, normEmail, ipLimited, clientIp };

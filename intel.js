@@ -32,6 +32,7 @@ const FEEDS = [
   { name: 'CISA KEV', kind: 'kev', type: 'structured', url: 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json' },
   { name: 'NVD Critical (24h)', kind: 'nvd', type: 'structured', url: 'https://services.nvd.nist.gov/rest/json/cves/2.0' },
 ];
+const WATCHER = 'Threats Watcher (Kali)';
 const NON_NEWS = new Set(FEEDS.filter(f => f.type === 'structured').map(f => f.name));
 // Article pages we are willing to fetch server-side (SSRF guard)
 const ARTICLE_HOSTS = ['thehackernews.com', 'bleepingcomputer.com', 'darkreading.com', 'securityweek.com', 'therecord.media',
@@ -470,17 +471,256 @@ function huntAllKql(items, cves) {
     .replace('union isfuzzy=true\n', `union isfuzzy=true\n${cvePart},\n`);
 }
 
+// ───────────────────────────── threat actors / ransomware / malware families
+const SUFFIX_ORIGIN = { Typhoon: 'China', Panda: 'China', Taurus: 'China', Blizzard: 'Russia', Bear: 'Russia', Ursa: 'Russia',
+  Sandstorm: 'Iran', Kitten: 'Iran', Serpens: 'Iran', Sleet: 'North Korea', Chollima: 'North Korea', Pisces: 'North Korea',
+  Cyclone: 'Vietnam', Hail: 'South Korea', Tempest: 'eCrime', Spider: 'eCrime', Libra: 'eCrime', Tsunami: 'PSOA' };
+const ACTOR_STOP = new Set(['The', 'A', 'An', 'This', 'That', 'New', 'Big', 'Our', 'Your', 'Teddy', 'Polar', 'Red', 'Giant', 'Baby', 'Panda']);
+const NAMED = {
+  apt: ['Lazarus', 'Kimsuky', 'Andariel', 'BlueNoroff', 'ScarCruft', 'Konni', 'Sandworm', 'Turla', 'Gamaredon', 'MuddyWater', 'OilRig', 'Equation Group',
+    'Mustang Panda', 'Winnti', 'SideWinder', 'Transparent Tribe', 'Patchwork', 'Bitter APT', 'Volt Typhoon', 'Salt Typhoon', 'Silk Typhoon', 'Linen Typhoon',
+    'Charming Kitten', 'Star Blizzard', 'Midnight Blizzard', 'Seashell Blizzard', 'Forest Blizzard', 'Fancy Bear', 'Cozy Bear', 'Callisto', 'Cadet Blizzard', 'TeamTNT'],
+  crime: ['Scattered Spider', 'ShinyHunters', 'Scattered LAPSUS$ Hunters', 'LAPSUS$', 'Lapsus$', 'Evil Corp', 'TA505', 'Octo Tempest', 'Vanilla Tempest', 'Storm-0501', 'Crimson Collective', 'UNC6040'],
+  ransomware: ['Akira', 'LockBit', 'BlackCat', 'ALPHV', 'Qilin', 'Agenda ransomware', 'Black Basta', 'Cl0p', 'Clop', 'RansomHub', 'Medusa ransomware', 'Rhysida', 'Hunters International',
+    '8Base', 'BianLian', 'Interlock', 'SafePay', 'DragonForce', 'Lynx ransomware', 'Fog ransomware', 'Hellcat', 'Play ransomware', 'INC Ransom', 'Cactus ransomware', 'BlackSuit',
+    'Chaos ransomware', 'Warlock', 'Gunra', 'Sinobi', 'Kraken ransomware', 'Embargo', 'Termite', 'Nitrogen', 'The Gentlemen', 'Beast ransomware', 'Babuk', 'Black Shrantac', 'Devman', 'Coinbase Cartel'],
+  malware: ['Lumma', 'LummaC2', 'RedLine', 'Vidar', 'StealC', 'Rhadamanthys', 'Atomic Stealer', 'AMOS', 'AsyncRAT', 'XWorm', 'Remcos', 'DarkGate', 'SocGholish', 'Latrodectus',
+    'Emotet', 'QakBot', 'Qakbot', 'IcedID', 'Pikabot', 'Bumblebee', 'GootLoader', 'PlugX', 'ShadowPad', 'Cobalt Strike', 'Sliver', 'Havoc C2', 'Brute Ratel', 'Agent Tesla',
+    'Formbook', 'XLoader', 'Mirai', 'Aisuru', 'Kimwolf', 'NjRAT', 'Quasar RAT', 'DCRat', 'NetSupport RAT', 'SystemBC', 'Matanbuchus', 'Raspberry Robin', 'Shai-Hulud', 'GlassWorm'],
+};
+const ALIAS = { alphv: 'BlackCat', clop: 'Cl0p', 'lummac2': 'Lumma', qakbot: 'QakBot', 'lapsus$': 'LAPSUS$', 'agenda ransomware': 'Qilin' };
+const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const NAMED_LIST = Object.entries(NAMED).flatMap(([kind, names]) => names.map(n => ({ n, kind })));
+const NAMED_RE = new RegExp(`(?<![\\w-])(${NAMED_LIST.map(x => reEsc(x.n)).sort((a, b) => b.length - a.length).join('|')})(?![\\w])`, 'g');
+const NAMED_KIND = new Map(NAMED_LIST.map(x => [x.n.toLowerCase(), x.kind]));
+const CODE_RE = /\b(APT ?\d{1,3}|UNC\d{3,5}|TA(?!00)\d{3,4}|FIN\d{1,2}|Storm-\d{4}|TAG-\d{2,3}|UAC-\d{4}|CL-(?:STA|CRI|UNK)-\d{4})\b/g;
+const TAXO_RE = new RegExp(`\\b([A-Z][a-z]{2,}) (${Object.keys(SUFFIX_ORIGIN).join('|')})\\b`, 'g');
+const TREND_RE = /\b((?:Earth|Void) [A-Z][a-z]{3,})\b/g;
+const canonActor = n => { const k = n.toLowerCase().replace(/ (ransomware|apt|c2)$/i, '').trim(); const a = ALIAS[k] || ALIAS[n.toLowerCase()];
+  return a || n.replace(/ (ransomware|APT|C2)$/i, '').replace(/^APT (\d)/, 'APT$1'); };
+
+function extractActors(text, groups) {
+  const out = new Map();
+  const add = (raw, kind, origin) => { const n = canonActor(raw); if (n.length >= 3 && !out.has(n)) out.set(n, { name: n, kind, origin }); };
+  for (const m of text.matchAll(NAMED_RE)) add(m[1], NAMED_KIND.get(m[1].toLowerCase()), (m[1].match(/(\w+)$/) && SUFFIX_ORIGIN[m[1].match(/(\w+)$/)[1]]) || '');
+  for (const m of text.matchAll(CODE_RE)) add(m[1], /^(FIN|TA5)/.test(m[1]) ? 'crime' : 'apt', '');
+  for (const m of text.matchAll(TAXO_RE)) if (!ACTOR_STOP.has(m[1])) add(`${m[1]} ${m[2]}`, ['eCrime'].includes(SUFFIX_ORIGIN[m[2]]) ? 'crime' : 'apt', SUFFIX_ORIGIN[m[2]]);
+  for (const m of text.matchAll(TREND_RE)) add(m[1], 'apt', '');
+  if (groups) for (const m of text.matchAll(groups.re)) add(groups.names.get((m[1] || m[2]).toLowerCase()), 'ransomware', '');
+  return [...out.values()];
+}
+
+/** ransomware.live public RSS: newest leak-site victim posts (≈200) → recent attacks per group. */
+async function ransomwareLive() {
+  const xml = await get('https://www.ransomware.live/rss.xml', { timeout: 10000 });
+  const out = [];
+  for (const b of xml.match(/<item\b[\s\S]*?<\/item>/gi) || []) {
+    const title = htmlToText(tag(b, 'title'));
+    const m = title.match(/^\W*(.+?) has just published a new victim\s*:\s*(.+)$/i);
+    if (!m) continue;
+    const g = (tag(b, 'guid').match(/\/group\/([^?#<]+)/) || [])[1];
+    out.push({ group: g ? decodeURIComponent(g) : m[1].trim(), victim: m[2].trim().slice(0, 160), published: parseDate(tag(b, 'pubDate')),
+      link: decodeEnt(tag(b, 'link')), country: (tag(b, 'category') || '').replace(/^N\/A$/, '') });
+  }
+  return out;
+}
+const RL_STOP = new Set(['play', 'nova', 'chaos', 'everest', 'global', 'embargo', 'apos', 'lynx', 'fog', 'kraken', 'beast', 'termite', 'nitrogen', 'warlock', 'medusa', 'cactus', 'devman', 'sarcoma', 'crypto', 'safe', 'dark', 'blackout', 'arcus', 'bert', 'qilin_old']);
+function groupMatcher(attacks) {
+  const names = new Map();
+  for (const a of attacks) { const k = a.group.toLowerCase(); if (k.length >= 5 && !RL_STOP.has(k) && /^[a-z0-9][\w .$-]+$/i.test(a.group)) names.set(k, a.group); }
+  if (!names.size) return null;
+  const alt = [...names.values()].map(reEsc).join('|');
+  const ctxW = '(?:ransomware|gang|group|operators?|extortion|affiliates?|leak site|crew)';
+  return { names, re: new RegExp(`(?<![\\w-])(${alt})(?=\\s+${ctxW}\\b)|(?<=\\b${ctxW}\\s+)(${alt})(?![\\w])`, 'gi') };
+}
+const RANSOM_LEGS = [
+`(DeviceProcessEvents | where TimeGenerated > ago(lookback)
+ | where ProcessCommandLine has_any ("delete shadows", "shadowcopy delete", "resize shadowstorage", "recoveryenabled no", "bootstatuspolicy ignoreallfailures", "delete catalog", "wevtutil cl", "Set-MpPreference -DisableRealtimeMonitoring")
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " > ", FileName, " ", substring(ProcessCommandLine, 0, 160)), 10) by Entity = DeviceName
+ | extend Section = "Ransomware pre-encryption step (shadow copies / recovery / logs / AV off)", Severity = "High", IP = "")`,
+`(SecurityEvent | where TimeGenerated > ago(lookback) | where EventID == 4688
+ | where CommandLine has_any ("delete shadows", "shadowcopy delete", "resize shadowstorage", "recoveryenabled no", "delete catalog", "wevtutil cl")
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Account, " ", substring(CommandLine, 0, 160)), 10) by Entity = Computer
+ | extend Section = "Ransomware pre-encryption step (Windows 4688)", Severity = "High", IP = "")`,
+`(DeviceFileEvents | where TimeGenerated > ago(lookback) | where ActionType == "FileCreated"
+ | where FileName matches regex @"(?i)(readme|restore|recover|decrypt|how_to)[^\\\\]{0,40}\\.(txt|html?|hta)$"
+ | summarize Events = count(), Files = dcount(FolderPath), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " wrote ", FileName), 10) by Entity = DeviceName
+ | where Files >= 20 | project-away Files
+ | extend Section = "Ransom-note burst (20+ folders)", Severity = "High", IP = "")`,
+];
+
+/** Threats Watcher (Kali) trending word → one hunt: alerts/incidents naming it, AV detections, TI indicators tagged with it seen in your logs. */
+function keywordKql(word, meta = {}) {
+  const w = String(word || '').replace(/[\r\n]/g, ' ').trim().slice(0, 100);
+  if (w.length < 3) throw new Error('Bad keyword');
+  const tool = /^[\w.\-]{4,}$/.test(w);
+  const legs = [
+`(SecurityAlert | where TimeGenerated > ago(lookback)
+ | where AlertName has kw or Description has kw or Entities has kw or ExtendedProperties has kw
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ProductName, ": ", AlertName, " [", AlertSeverity, "]"), 10) by Entity = CompromisedEntity
+ | extend Section = "Security alert names the threat", Severity = "High", IP = "")`,
+`(SecurityIncident | where TimeGenerated > ago(lookback) | where Title has kw or Description has kw
+ | summarize arg_max(TimeGenerated, *) by IncidentNumber
+ | project Entity = strcat("Incident #", IncidentNumber), Events = tolong(1), FirstSeen = CreatedTime, LastSeen = LastModifiedTime, Detail = pack_array(Title, Status, Severity), Section = "Sentinel incident names the threat", Severity = "High", IP = "")`,
+`(DeviceEvents | where TimeGenerated > ago(lookback) | where ActionType in ("AntivirusDetection", "AntivirusReport", "AntivirusDetectionActionType") and AdditionalFields has kw
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(tostring(parse_json(AdditionalFields).ThreatName), " | ", FolderPath, FileName), 10) by Entity = DeviceName
+ | extend Section = "Defender AV detection of the threat", Severity = "High", IP = "")`,
+`(DeviceNetworkEvents | where TimeGenerated > ago(lookback) | where RemoteIP in (kwIPs) or (array_length(kwDomains) > 0 and RemoteUrl has_any (kwDomains))
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " -> ", RemoteUrl, " ", RemoteIP, ":", RemotePort, " ", ActionType), 10) by Entity = DeviceName, IP = RemoteIP
+ | extend Section = "Endpoint contacted an IOC of the threat (TI table + published reports)", Severity = "High")`,
+`(CommonSecurityLog | where TimeGenerated > ago(lookback) | where DestinationIP in (kwIPs) or SourceIP in (kwIPs) or (array_length(kwDomains) > 0 and RequestURL has_any (kwDomains))
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SourceIP, " -> ", DestinationIP, ":", DestinationPort, " ", RequestURL, " ", DeviceAction), 10) by Entity = DeviceName, IP = iff(DestinationIP in (kwIPs), DestinationIP, SourceIP)
+ | extend Section = "Firewall traffic to TI indicator tagged with the threat", Severity = iff(tostring(Detail) has_any ("accept", "close", "pass", "allow", "timeout"), "High", "Medium"))`,
+`(DnsEvents | where TimeGenerated > ago(lookback) | where Name in~ (kwDomains)
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(Name, 10) by Entity = Computer, IP = ClientIP
+ | extend Section = "DNS lookup of TI domain tagged with the threat", Severity = "High")`,
+`(union isfuzzy=true (DeviceFileEvents | where TimeGenerated > ago(lookback) | where SHA256 in (kwHashes) or SHA1 in (kwHashes) or MD5 in (kwHashes)),
+   (DeviceProcessEvents | where TimeGenerated > ago(lookback) | where SHA256 in (kwHashes) or SHA1 in (kwHashes) or MD5 in (kwHashes))
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ActionType, " ", FolderPath), 10) by Entity = DeviceName
+ | extend Section = "File hash from TI tagged with the threat", Severity = "High", IP = "")`,
+  ];
+  if (tool) legs.push(
+`(DeviceProcessEvents | where TimeGenerated > ago(lookback)
+ | where FileName has kw or ProcessCommandLine has kw or InitiatingProcessFileName has kw or ProcessVersionInfoProductName has kw
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " > ", FileName, " ", substring(ProcessCommandLine, 0, 160)), 10) by Entity = DeviceName
+ | extend Section = "Process / command line names it (tool or malware name – review)", Severity = "Medium", IP = "")`);
+  legs.push(
+`(EmailEvents | where TimeGenerated > ago(lookback) | where Subject has kw
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SenderFromAddress, " | ", Subject, " | ", DeliveryAction), 10) by Entity = RecipientEmailAddress, IP = SenderIPv4
+ | extend Section = "E-mail themed on the threat (lure check)", Severity = "Informational")`,
+`(kwIoc | extend Entity = "ThreatIntelIndicators" | summarize Events = count(), Detail = make_set(strcat(ObservableKey, " ", V), 10) by Entity
+ | extend Section = "TI indicators tagged with the threat (context)", Severity = "Informational", IP = "", FirstSeen = datetime(null), LastSeen = datetime(null))`);
+  if (meta.kind === 'ransomware') legs.splice(3, 0, ...RANSOM_LEGS);
+  const cves = (meta.cves || []).filter(c => /^CVE-\d{4}-\d{4,7}$/.test(c)).slice(0, 50);
+  if (cves.length) legs.splice(3, 0,
+`(CommonSecurityLog | where TimeGenerated > ago(lookback) | where AdditionalExtensions has_any (kwCves) or Activity has_any (kwCves)
+ | extend CVE = extract(@"(CVE-\\d{4}-\\d{4,7})", 1, strcat(Activity, " ", AdditionalExtensions))
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(CVE, " ", Activity, " | ", DeviceAction), 10) by Entity = DeviceName, IP = SourceIP
+ | extend Section = "IPS hit on a CVE this actor exploits", Severity = "High")`,
+`(SecurityAlert | where TimeGenerated > ago(lookback) | where AlertName has_any (kwCves) or Description has_any (kwCves) or ExtendedProperties has_any (kwCves)
+ | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ProductName, ": ", AlertName), 10) by Entity = CompromisedEntity
+ | extend Section = "Security alert on a CVE this actor exploits", Severity = "High", IP = "")`,
+`(DeviceTvmSoftwareVulnerabilities | where CveId in (kwCves)
+ | summarize Events = dcount(CveId), Detail = make_set(strcat(CveId, " ", SoftwareName, " ", SoftwareVersion), 20) by Entity = DeviceName
+ | extend Section = "Device still vulnerable to a CVE this actor exploits (TVM)", Severity = "Medium", IP = "", FirstSeen = datetime(null), LastSeen = datetime(null))`);
+  const io = meta.iocs || {};
+  const xIPs = (io.ips || []).slice(0, 2000);
+  const xDom = [...new Set([...(io.domains || []), ...(io.urls || []).map(x => { try { return new URL(x).hostname.toLowerCase(); } catch { return ''; } }).filter(Boolean)])].slice(0, 2000);
+  const xHash = [...(io.sha256 || []), ...(io.sha1 || []), ...(io.md5 || [])].slice(0, 3000);
+  const links = (meta.urls || []).slice(0, 5).map(u => `// ${u}`).join('\n');
+  const head = meta.kind ? `// Threat actor / family: "${w}" (${meta.kind}${meta.origin ? ', ' + meta.origin : ''}) – ${meta.mentions || 0} mentions, ${meta.victims || 0} leak-site victims, ${cves.length} CVEs, ${xIPs.length + xDom.length + xHash.length} published IOCs`
+    : `// Threats Watcher trend: "${w}"${meta.posts ? ` – ${meta.posts} articles, ${meta.m24 || 0} in 24h, rising ${meta.rising ?? 0}` : ''}`;
+  return `${head}
+${links ? links + '\n' : ''}${HEAD}
+let lookback = 7d;      // analytics rule: 1h
+let kw = ${kq(w)};
+let kwIoc = ThreatIntelIndicators | where TimeGenerated > ago(90d) | where Data has kw
+ | summarize arg_max(TimeGenerated, *) by Id
+ | where IsActive == true and Revoked == false and IsDeleted == false
+ | extend V = tolower(trim(" ", ObservableValue))
+ | extend V = iff(ObservableKey has "url", tostring(parse_url(V).Host), V);
+let kwIPs = array_concat(toscalar(kwIoc | where ObservableKey has "ipv4" | summarize make_set(V, 5000)), ${kl(xIPs)});
+let kwDomains = array_concat(toscalar(kwIoc | where ObservableKey has_any ("domain", "url") | summarize make_set(V, 5000)), ${kl(xDom)});
+let kwHashes = array_concat(toscalar(kwIoc | where ObservableKey has "file" | summarize make_set(V, 5000)), ${kl(xHash)});
+let kwCves = ${kl(cves)};
+union isfuzzy=true
+${legs.join(',\n')}
+${TAIL}`;
+}
+
+/** Normalise a Threats Watcher push (from the Kali bridge). Everything is untrusted text: length-capped, URLs http(s) only. */
+function cleanWatcher(b) {
+  const str = (x, n) => String(x ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+  const num = x => (Number.isFinite(+x) ? +x : 0);
+  const url = x => { const s = String((x && x.url) || x || ''); return /^https?:\/\/[^\s"'<>]+$/i.test(s) && s.length <= 1000 ? s : null; };
+  const words = (Array.isArray(b.words) ? b.words : []).slice(0, 150).map(w => ({
+    id: num(w.id), name: str(w.name, 100), posts: num(w.posts_count ?? w.occurrences), m24: num(w.mentions_24h), mweek: num(w.mentions_week),
+    rising: Math.round(num(w.rising) * 10) / 10, daily: (Array.isArray(w.daily) ? w.daily : []).slice(-7).map(num),
+    created: Date.parse(w.created_at) || null, urls: (Array.isArray(w.posts) ? w.posts : []).map(url).filter(Boolean).slice(0, 8),
+  })).filter(w => w.name.length >= 2);
+  const summaries = (Array.isArray(b.summaries) ? b.summaries : []).slice(0, 40).map(s => {
+    const t = htmlToText(String(s.summary_text || '').slice(0, 20000));
+    const m = t.match(/^([\s\S]*?)(?:Sectors:\s*([\s\S]*?))?\s*Alert Score:\s*(\d+)\s*\/\s*10\s*(?:\(([^)]*)\))?\s*(?:Justification:\s*([\s\S]*))?$/i);
+    return { id: num(s.id), type: str(s.type, 30), keywords: str(s.keywords, 300), created: Date.parse(s.created_at) || null, model: str(s.ai_model, 60),
+      text: str(m ? m[1] : t, 2500), sectors: str(m && m[2], 200), alert: m ? num(m[3]) : null, impact: str(m && m[4], 40), why: str(m && m[5], 800) };
+  });
+  return { pushedAt: Date.now(), watcherTime: Date.parse(b.generated) || null, total: num(b.total), words, summaries };
+}
+
 async function pool(arr, n, fn) {
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(n, arr.length) }, async () => { while (i < arr.length) await fn(arr[i++]); }));
 }
 
+/** CVEs that belong to an actor in one article: focused article (1 actor, ≤3 CVEs), or CVE within ~350 chars of the actor's name. */
+function linkedCves(it, name) {
+  const cves = it.cves || [];
+  if (!cves.length) return [];
+  if ((it.actors || []).length === 1 && cves.length <= 3 && !/weekly|recap|roundup|newsletter|week in/i.test(it.title)) return cves;
+  const text = `${it.title}\n${it.summary}\n${it.body || ''}`;
+  const pos = re => { const out = []; for (const m of text.matchAll(re)) out.push(m.index); return out; };
+  const key = name.replace(/^APT(\d)/, 'APT ?$1');
+  const ap = pos(new RegExp(key.split(' ').map(reEsc).join('\\s+').replace('APT\\ \\?', 'APT ?'), 'gi'));
+  if (!ap.length) return [];
+  const out = [];
+  for (const m of text.matchAll(CVE_RE)) {
+    const id = `CVE-${m[1]}-${m[2]}`;
+    if (!out.includes(id) && cves.includes(id) && ap.some(p => Math.abs(p - m.index) <= 350)) out.push(id);
+  }
+  return out;
+}
+function buildActors(items, attacks, cves, watcher) {
+  const map = new Map();
+  const cveMap = new Map(cves.map(c => [c.cve, c]));
+  const get1 = (name, kind, origin) => {
+    const k = name.toLowerCase();
+    let a = map.get(k);
+    if (!a) map.set(k, a = { name, kind, origin: origin || '', sources: [], items: [], cves: [], mentions: 0, victims: 0, victims7d: 0, recentVictims: [], last: 0, iocs: {} });
+    if (!a.origin && origin) a.origin = origin;
+    if (kind === 'ransomware') a.kind = 'ransomware';
+    return a;
+  };
+  for (const it of items) for (const x of it.actors || []) {
+    const a = get1(x.name, x.kind, x.origin);
+    a.mentions++; a.items.push(it.id); a.last = Math.max(a.last, it.published);
+    if (!a.sources.includes(it.source)) a.sources.push(it.source);
+    for (const c of linkedCves(it, x.name)) if (!a.cves.includes(c)) a.cves.push(c);
+    for (const [t, v] of Object.entries(it.iocs || {})) a.iocs[t] = [...new Set([...(a.iocs[t] || []), ...v])].slice(0, 1500);
+  }
+  const wk = Date.now() - 7 * 864e5;
+  for (const v of attacks) {
+    const known = map.get(v.group.toLowerCase()) || [...map.values()].find(a => a.name.toLowerCase().replace(/[^a-z0-9]/g, '') === v.group.toLowerCase().replace(/[^a-z0-9]/g, ''));
+    const a = known || get1(v.group, 'ransomware', '');
+    a.kind = 'ransomware'; a.victims++; if (v.published >= wk) a.victims7d++;
+    if (a.recentVictims.length < 8) a.recentVictims.push({ victim: v.victim, published: v.published, link: v.link, country: v.country });
+    a.last = Math.max(a.last, v.published);
+    if (!a.sources.includes('ransomware.live')) a.sources.push('ransomware.live');
+  }
+  for (const w of (watcher && watcher.words) || []) {
+    const hit = extractActors(w.name, null)[0];
+    const a = map.get(w.name.toLowerCase()) || (hit && get1(hit.name, hit.kind, hit.origin));
+    if (!a) continue;
+    a.watcher = { posts: w.posts, m24: w.m24, rising: w.rising };
+    if (!a.sources.includes(WATCHER)) a.sources.push(WATCHER);
+  }
+  for (const a of map.values()) {
+    a.cves.sort((x, y) => ((cveMap.get(y) || {}).score || 0) - ((cveMap.get(x) || {}).score || 0));
+    const p1 = a.cves.filter(c => (cveMap.get(c) || {}).priority === 'P1').length;
+    a.p1 = p1;
+    a.score = Math.round(9 * Math.min(a.sources.filter(x => x !== 'ransomware.live').length, 8) + 2 * Math.min(a.mentions, 15) + 1.5 * Math.min(a.victims7d, 30)
+      + 10 * Math.min(p1, 3) + 3 * Math.min(a.cves.length, 5) + (a.watcher ? Math.min(a.watcher.m24, 20) : 0)
+      + Math.max(0, 10 - (Date.now() - a.last) / 3600e3 / 6));
+  }
+  return [...map.values()].sort((x, y) => y.score - x.score);
+}
+
 // ───────────────────────────── build snapshot
-async function build({ maxItemsPerFeed = 40, enrichTop = 45 } = {}) {
+async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = {}) {
   const t0 = Date.now();
   const ctx = { kev: new Map() };
   const status = [];
   const kevFeed = FEEDS.find(f => f.kind === 'kev');
+  const rlP = ransomwareLive();
   const results = await Promise.all(FEEDS.map(async f => {
     const s = Date.now();
     try {
@@ -492,6 +732,10 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45 } = {}) {
       return [];
     }
   }));
+  const rlT = Date.now();
+  const attacks = await rlP.then(a => { status.push({ name: 'ransomware.live (leak sites)', ok: true, ms: Date.now() - rlT, count: a.length }); return a; })
+    .catch(e => { status.push({ name: 'ransomware.live (leak sites)', ok: false, ms: Date.now() - rlT, error: String(e.message || e).slice(0, 120) }); return []; });
+  const groups = groupMatcher(attacks);
   const cutoff = Date.now() - 7 * 864e5;
   const items = results.flat().filter(i => i.published >= cutoff).sort((a, b) => b.published - a.published);
   const byCve = new Map();
@@ -500,12 +744,24 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45 } = {}) {
     const text = `${it.title}\n${it.summary}\n${it.body}`;
     it.cves = extractCves(text);
     it.iocs = it.type === 'research' || it.type === 'news' ? extractIocs(text, host) : {};
+    it.actors = it.type === 'structured' ? [] : extractActors(text, groups);
     for (const cve of it.cves) {
       const c = byCve.get(cve) || { cve, sources: [], items: [], mentions: 0, firstSeen: it.published };
       if (!c.sources.includes(it.source)) c.sources.push(it.source);
       c.items.push(it.id); c.mentions++; c.firstSeen = Math.min(c.firstSeen, it.published);
       byCve.set(cve, c);
     }
+  }
+  // Threats Watcher (Kali): its trending CVE words count as one more news source, + their article volume
+  for (const w of (watcher && watcher.words) || []) {
+    const id = (w.name.match(/^CVE-\d{4}-\d{4,7}$/i) || [])[0];
+    if (!id) continue;
+    const cve = id.toUpperCase();
+    const c = byCve.get(cve) || { cve, sources: [], items: [], mentions: 0, firstSeen: w.created || Date.now() };
+    if (!c.sources.includes(WATCHER)) c.sources.push(WATCHER);
+    c.mentions += Math.min(w.posts, 10);
+    c.watcher = { posts: w.posts, m24: w.m24, rising: w.rising };
+    byCve.set(cve, c);
   }
   const cves = [...byCve.values()];
   for (const c of cves) {
@@ -535,14 +791,20 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45 } = {}) {
     c.families = families(c, titles);
   }
   cves.slice(0, 60).forEach(c => { c.kql = cveKql(c, c.families); });
+  const actors = buildActors(items, attacks, cves, watcher);
   for (const it of items) {
+    it.actorNames = it.actors.map(a => a.name); delete it.actors;
     it.iocCount = iocCount(it.iocs);
     if (it.iocCount) it.kql = iocKql(it.iocs, `${it.source}: ${it.title}`.slice(0, 200) + `\n// ${it.link}`);
     delete it.body; // keep the payload small
   }
+  if (watcher) status.push({ name: WATCHER, ok: Date.now() - watcher.pushedAt < 30 * 60e3, ms: 0, count: watcher.words.length,
+    error: Date.now() - watcher.pushedAt < 30 * 60e3 ? undefined : `last push ${Math.round((Date.now() - watcher.pushedAt) / 60e3)} min ago` });
   return {
     generated: Date.now(), ms: Date.now() - t0, sources: status.sort((a, b) => a.name.localeCompare(b.name)),
     items, cves: cves.slice(0, 200), huntAll: huntAllKql(items, cves),
+    actors: actors.slice(0, 120).map(a => ({ ...a, iocs: undefined, iocCount: iocCount(a.iocs) })), attacks: attacks.slice(0, 200),
+    _actorIocs: Object.fromEntries(actors.slice(0, 120).map(a => [a.name.toLowerCase(), a.iocs])),
   };
 }
 
@@ -572,4 +834,4 @@ async function article(link, title = '') {
   return { link: u.href, cves, iocs, iocCount: iocCount(iocs), kql: iocKql(iocs, `${title || u.hostname}\n// ${u.href}`), text: text.slice(0, 60000) };
 }
 
-module.exports = { build, article, cveDetail, extractIocs, extractCves, iocKql, cveKql, FEEDS, ARTICLE_HOSTS };
+module.exports = { build, article, cveDetail, extractIocs, extractCves, iocKql, cveKql, keywordKql, cleanWatcher, extractActors, WATCHER, FEEDS, ARTICLE_HOSTS };

@@ -385,9 +385,9 @@ td.mono, .mono { font-family: 'Cascadia Code','SF Mono',Consolas,monospace; font
 </div>
 
 <div class="mode-tabs">
-  <div class="mode-tab active" data-mode="ip" onclick="switchMode('ip')">🌐 IP Reputation</div>
+  <div class="mode-tab" data-mode="ip" onclick="switchMode('ip')">🌐 IP Reputation</div>
   <div class="mode-tab" data-mode="hash" onclick="switchMode('hash')">#️⃣ Hash Scanner</div>
-  <div class="mode-tab" data-mode="intel" onclick="switchMode('intel')">🛰️ Threat Intel</div>
+  <div class="mode-tab active" data-mode="intel" onclick="switchMode('intel')">🛰️ Threat Intel</div>
 </div>
 
 <!-- API Keys -->
@@ -497,7 +497,7 @@ td.mono, .mono { font-family: 'Cascadia Code','SF Mono',Consolas,monospace; font
 </div>
 
 <!-- IP MODE -->
-<div id="modeIP">
+<div id="modeIP" class="hidden">
   <div class="card mb-4">
     <div class="section">
       <div class="section-title"><span>📋</span> IPs &amp; Domains <span id="ipCountBadge" class="badge badge-pending" style="display:none"></span></div>
@@ -683,7 +683,7 @@ td.mono, .mono { font-family: 'Cascadia Code','SF Mono',Consolas,monospace; font
 </div>
 
 <!-- THREAT INTEL MODE -->
-<div id="modeIntel" class="hidden">
+<div id="modeIntel">
   <div class="card mb-4">
     <div class="section">
       <div class="section-title"><span>🛰️</span> Threat Intel Feed → Sentinel hunting
@@ -976,8 +976,8 @@ function switchMode(m) {
   document.getElementById('modeHash').classList.toggle('hidden', m !== 'hash');
   document.getElementById('modeIntel').classList.toggle('hidden', m !== 'intel');
   document.querySelectorAll('.mode-tab').forEach(t => t.classList.toggle('active', t.dataset.mode === m));
-  if (m === 'intel') { tiStart(); if (location.hash !== '#intel') history.replaceState(null, '', '#intel'); }
-  else if (location.hash === '#intel') history.replaceState(null, '', location.pathname + location.search);
+  if (m === 'intel') { tiStart(); if (!location.hash.startsWith('#intel')) history.replaceState(null, '', '#intel'); }
+  else if (location.hash !== '#' + m) history.replaceState(null, '', '#' + m);
 }
 
 function isIP(s) {
@@ -3166,7 +3166,8 @@ document.addEventListener('DOMContentLoaded', () => {
   updateHashCount();
   rebuildKeyManagers();
   authInit().then(() => { if (TI.cfg) tiConfig(); });
-  if (location.hash.startsWith('#intel')) { const sub = location.hash.split('/')[1]; switchMode('intel'); if (['cves', 'adv', 'ai', 'actors', 'iocs', 'watcher', 'report'].includes(sub)) tiPane(sub); }
+  if (location.hash === '#ip' || location.hash === '#hash') switchMode(location.hash.slice(1));
+  else { const sub = location.hash.startsWith('#intel') ? location.hash.split('/')[1] : ''; switchMode('intel'); if (['cves', 'adv', 'ai', 'actors', 'iocs', 'watcher', 'report'].includes(sub)) tiPane(sub); } // Threat Intel is the default tab
   if (IS_LOCAL) notify('success', '🟢 Proxy active');
 });
 </script>

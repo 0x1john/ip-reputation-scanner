@@ -55,8 +55,8 @@ async function readKey(key) {
 }
 const loadKey = key => readKey(key).catch(EMPTY); // only for caches and for data that is shown, never before a save
 let watcherCache = { at: 0, v: null };
-async function loadWatcher() {
-  if (Date.now() - watcherCache.at < 30e3) return watcherCache.v;
+async function loadWatcher() { // 10 minutes in memory: the free storage plan also counts reads
+  if (Date.now() - watcherCache.at < 10 * 60e3) return watcherCache.v;
   const v = (await loadKey(WATCHER_KEY)).value;
   watcherCache = { at: Date.now(), v };
   return v;
@@ -72,7 +72,7 @@ function cachedBuild() {
   snapMemo.p.catch(() => { snapMemo = { at: 0, p: null }; });
   return snapMemo.p;
 }
-// ───────────────────────── vendor advisories (10-min memo per instance; CVRF / CVE caches persisted in Blob)
+// ───────────────────────── vendor advisories (10-min memo per instance; the alert job keeps the CVRF / CVE caches in Blob)
 let advMemo = { at: 0, p: null }, advCacheLoaded = false;
 function cachedAdvisories(force) {
   if (!force && advMemo.p && Date.now() - advMemo.at < 10 * 60e3) return advMemo.p;
@@ -84,7 +84,6 @@ function cachedAdvisories(force) {
       auItems: auItems.map(i => ({ text: `${i.title} ${i.summary}`, published: i.published })) });
     r.au = { news: auItems.slice(0, 30).map(i => ({ id: i.id, title: i.title, source: i.source, link: i.link, published: i.published, cves: i.cves || [], ai: i.ai || [] })),
       victims: (snap.attacks || []).filter(a => intel.AU_COUNTRY.test(a.country || '')).slice(0, 50) };
-    if (advisory.cacheDirty()) await auth.kvPut(ADV_CACHE, advisory.exportCache()).catch(() => {});
     return r;
   })() };
   advMemo.p.catch(() => { advMemo = { at: 0, p: null }; });
@@ -133,7 +132,10 @@ async function allReports(store, wait) {
   return out;
 }
 // One report by id. A report too new to be stored is still in the feed, so a link or download on a cold server waits for it.
-const findReport = async (store, id) => CURATED.find(c => c.id === id) || (store.reports || {})[id] || (await allReports(store, 40000))[id];
+async function findReport(id) {
+  const own = o => (Object.hasOwn(o, id) ? o[id] : null);
+  return CURATED.find(c => c.id === id) || own((await shownStore()).reports) || own((await shownStore(20e3)).reports) || own(await allReports(await shownStore(), 40000));
+}
 const GONE = 'This report is no longer stored. Reports are kept for 90 days.';
 function upsertReport(store, it) {
   const r = store.reports[it.id] || { id: it.id, first: Date.now(), iocs: {} };
@@ -215,6 +217,15 @@ async function loadStore(read = loadKey) {
   return { value: store, etag: r.etag, cleaned: before - Object.keys(store.iocs).length };
 }
 
+let storeMemo = { at: 0, v: null };
+/** The IOC store for display: 5 minutes in memory, and the last good copy when the storage does not answer. */
+async function shownStore(maxAge = 5 * 60e3) {
+  if (!storeMemo.v || Date.now() - storeMemo.at > maxAge) {
+    try { storeMemo = { at: Date.now(), v: (await loadStore(readKey)).value }; } catch { if (!storeMemo.v) return (await loadStore(async () => EMPTY())).value; }
+  }
+  return storeMemo.v;
+}
+
 const loadState = () => readKey(STATE);
 const saveState = (v, etag) => auth.kvPut(STATE, v, etag || undefined);
 
@@ -262,11 +273,17 @@ const alertText = (cves, reports, watch = []) => [
   ...reports.map(r => `${r.title} (${r.source}, ${r.iocCount} IOCs)\n${r.link}`),
 ].join('\n\n') + `\n\nLive feed and KQL: ${SITE}/#intel`;
 
+const noMail = m => String(m || '').replace(/[^\s<>"']+@[^\s<>"']+/g, '(address)').slice(0, 200); // the answer of the job is public
+let lastCheck = 0; // on this server; the stored time is only as new as the last save
+/** Runs every hour. The free storage plan allows 2,000 saves in 30 days and then locks the store for 30 days, team sign-in included.
+    So a check without news saves nothing, and what it read is read again next time. Everything else is saved twice a day. */
 async function runCron(req) {
+  const authed = CRON_SECRET && (req.headers.authorization === `Bearer ${CRON_SECRET}`), tooSoon = t => !authed && Date.now() - t < 4 * 60e3;
+  if (tooSoon(lastCheck)) return { skipped: 'ran less than 4 min ago' };
   const st = await loadState();
   const state = st.value || { subscribers: [], cves: {}, items: {}, lastRun: 0, armed: false };
-  const authed = CRON_SECRET && (req.headers.authorization === `Bearer ${CRON_SECRET}`);
-  if (!authed && Date.now() - (state.lastRun || 0) < 4 * 60e3) return { skipped: 'ran less than 4 min ago' };
+  if (tooSoon(state.lastRun || 0)) return { skipped: 'ran less than 4 min ago' };
+  lastCheck = Date.now();
   snapMemo = { at: 0, p: null };
   const snap = await cachedBuild();
   // read the full article of new threat reports (RSS summaries rarely carry the IOC list)
@@ -295,11 +312,6 @@ async function runCron(req) {
   for (const it of snap.items) if (it.iocCount) { iocAdded += mergeIocs(store, it.iocs, { threat: it.title.slice(0, 160), source: it.source, link: it.link }); upsertReport(store, it); }
   for (const c of CURATED) iocAdded += mergeIocs(store, { ips: c.iocs.ips, domains: c.iocs.domains, urls: c.iocs.urls, sha256: c.iocs.sha256 }, { threat: c.title.slice(0, 160), source: c.source.slice(0, 80), link: c.link });
   pruneIocs(store); backfillReports(store); pruneReports(store);
-  if (iocAdded || ist.cleaned || Object.keys(store.reports).length !== reportsBefore || Date.now() - (store.updated || 0) > 3 * 36e5) { // nothing new → no write
-    store.updated = Date.now();
-    try { await auth.kvPut(IOC_KEY, store, ist.etag || undefined); } catch { await auth.kvPut(IOC_KEY, store); }
-  }
-  if (intel.cveCacheNew() >= 5) await auth.kvPut(CVE_CACHE, intel.exportCveCache()).catch(() => {});
   const now = Date.now();
   const newCves = snap.cves.filter(c => c.priority === 'P1' && !state.cves[c.cve]);
   const newReports = snap.items.filter(i => i.iocCount >= 3 && !state.items[i.id]);
@@ -312,7 +324,20 @@ async function runCron(req) {
   try {
     const adv = await cachedAdvisories(true);
     newAdv = adv.items.filter(a => (a.severity === 'Critical' || a.exploited) && (a.publisher !== 'GitHub' || a.ai) && now - a.published < 3 * 864e5 && !state.adv[a.id]);
-  } catch (e) { advError = String(e.message || e).slice(0, 200); }
+  } catch (e) { advError = noMail(e.message || e); }
+  const due = now - (state.kept || 0) > 12 * 36e5;
+  if (!newCves.length && !newReports.length && !newWatch.length && !newAdv.length && toRead.length < 5 && !due)
+    return { news: 0, saved: false, articlesRead: toRead.length, buildMs: snap.ms, advError };
+  if (iocAdded || ist.cleaned || Object.keys(store.reports).length !== reportsBefore || due) {
+    store.updated = now;
+    try { await auth.kvPut(IOC_KEY, store, ist.etag || undefined); } catch { await auth.kvPut(IOC_KEY, store); }
+    storeMemo = { at: now, v: store };
+  }
+  if (due) {
+    state.kept = now;
+    if (intel.cveCacheNew()) await auth.kvPut(CVE_CACHE, intel.exportCveCache()).catch(() => {});
+    if (advisory.cacheDirty()) await auth.kvPut(ADV_CACHE, advisory.exportCache()).catch(() => {});
+  }
   newCves.forEach(c => { state.cves[c.cve] = now; });
   newReports.forEach(i => { state.items[i.id] = now; });
   newWatch.forEach(x => { state.watch[x.id] = now; });
@@ -321,7 +346,7 @@ async function runCron(req) {
   const { armed, advArmed } = state;
   Object.assign(state, { armed: true, advArmed: true, lastRun: now }); // the first run only records the backlog
   // claim first, then send: when two runs overlap only one of them can save, so nobody gets the same alert twice
-  try { await saveState(state, st.etag); } catch (e) { return { skipped: 'another run saved first', detail: String(e.message || e).slice(0, 120) }; }
+  try { await saveState(state, st.etag); } catch (e) { return { skipped: 'another run saved first', detail: noMail(e.message || e) }; }
   const to = [...new Set([...(state.subscribers || []), ...ALERT_TO])];
   let mailed = 0, error = null, advMailed = 0;
   if (armed && to.length && (newCves.length || newReports.length || newWatch.length) && auth.MAILER) {
@@ -332,7 +357,7 @@ async function runCron(req) {
       await auth.sendMail(to.join(','), `🛰️ Threat intel: ${subj}`, alertText(newCves, newReports, newWatch),
         alertHtml(newCves, newReports, `Detected ${new Date().toUTCString()}.`, newWatch));
       mailed = to.length;
-    } catch (e) { error = e.message; newCves.forEach(c => { delete state.cves[c.cve]; }); newReports.forEach(i => { delete state.items[i.id]; }); newWatch.forEach(x => { delete state.watch[x.id]; }); }
+    } catch (e) { error = noMail(e.message) || 'mail failed'; newCves.forEach(c => { delete state.cves[c.cve]; }); newReports.forEach(i => { delete state.items[i.id]; }); newWatch.forEach(x => { delete state.watch[x.id]; }); }
   }
   if (advArmed && newAdv.length && to.length && auth.MAILER) {
     const au = newAdv.filter(a => a.au).length;
@@ -340,7 +365,7 @@ async function runCron(req) {
       await mailAdvisory(to, { ids: newAdv.map(a => a.id).join(',') },
         `${newAdv.length} new critical / actively exploited advisor${newAdv.length > 1 ? 'ies' : 'y'}${au ? ` (${au} relevant to Australia)` : ''} detected ${new Date().toUTCString()}. Hunting query for each one: ${SITE}/#intel/adv`);
       advMailed = to.length;
-    } catch (e) { advError = String(e.message || e).slice(0, 200); newAdv.forEach(a => { delete state.adv[a.id]; }); }
+    } catch (e) { advError = noMail(e.message) || 'mail failed'; newAdv.forEach(a => { delete state.adv[a.id]; }); }
   }
   if (error || (advError && advArmed && newAdv.length)) await saveState(state).catch(() => {}); // mail failed: forget the claim, the next run tries again
   return { newCves: newCves.map(c => c.cve), newReports: newReports.map(i => i.title), newWatch: newWatch.map(x => x.keywords),
@@ -502,10 +527,11 @@ module.exports = async (req, res) => {
     }
     if (p === '/api/intel/watcher' && req.method === 'POST') {
       if (!WATCHER_SECRET || !safeEq(req.headers.authorization || '', `Bearer ${WATCHER_SECRET}`)) return send(401, { error: 'Unauthorized' });
-      const w = intel.cleanWatcher(await readBody(req, 1024 * 1024));
-      await auth.kvPut(WATCHER_KEY, w);
-      watcherCache = { at: Date.now(), v: w };
-      return send(200, { ok: true, words: w.words.length, summaries: w.summaries.length });
+      const w = intel.cleanWatcher(await readBody(req, 1024 * 1024)), old = await loadWatcher(), known = new Set(((old && old.summaries) || []).map(x => x.id));
+      // the VM sends every 5 minutes: save every 3 hours (see runCron), and at once for a new critical summary
+      const save = !old || w.pushedAt - old.pushedAt > 3 * 36e5 || w.summaries.some(x => x.alert >= 9 && !known.has(x.id));
+      if (save) { await auth.kvPut(WATCHER_KEY, w); watcherCache = { at: Date.now(), v: w }; }
+      return send(200, { ok: true, saved: save, words: w.words.length, summaries: w.summaries.length });
     }
     if (p === '/api/intel/keyword') {
       const word = String(u.searchParams.get('w') || '').trim(), k = word.toLowerCase();
@@ -528,17 +554,14 @@ module.exports = async (req, res) => {
       return res.end(pdf);
     }
     if (p === '/api/intel/attack') {
-      const id = String(u.searchParams.get('id') || '');
-      const store = (await loadStore()).value;
-      const r = await findReport(store, id);
+      const r = await findReport(String(u.searchParams.get('id') || ''));
       if (!r) return send(404, { error: GONE });
       return send(200, { ...r, pinned: !!r.pinned, iocCount: iocTotal(r.iocs), hunts: attackMeta(r).hunts }, 'public, s-maxage=120');
     }
     if (p === '/api/intel/iocs' || p === '/api/intel/iocs.csv') {
-      const store = (await loadStore()).value;
+      const store = await shownStore();
       if (p.endsWith('.csv') && u.searchParams.get('attack')) {
-        const id = u.searchParams.get('attack');
-        const r = await findReport(store, id);
+        const r = await findReport(u.searchParams.get('attack'));
         if (!r) return send(404, { error: GONE });
         res.statusCode = 200;
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');

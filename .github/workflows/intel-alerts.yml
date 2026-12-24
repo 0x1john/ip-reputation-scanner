@@ -1,8 +1,8 @@
 name: Threat intel alerts
-# Polls the live feed every 10 minutes; the endpoint e-mails subscribers about new P1 CVEs and IOC reports.
+# Second way to run the alert check, in case the hourly jobs in vercel.json stop. GitHub often starts scheduled runs hours late.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "41 */6 * * *"
   workflow_dispatch:
 permissions: {}
 jobs:

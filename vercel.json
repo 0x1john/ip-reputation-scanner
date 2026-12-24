@@ -27,10 +27,30 @@
     }
   },
   "crons": [
-    {
-      "path": "/api/intel/cron",
-      "schedule": "0 6 * * *"
-    }
+    { "path": "/api/intel/cron", "schedule": "0 0 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 1 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 2 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 3 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 4 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 5 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 6 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 7 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 8 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 9 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 10 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 11 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 12 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 13 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 14 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 15 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 16 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 17 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 18 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 19 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 20 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 21 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 22 * * *" },
+    { "path": "/api/intel/cron", "schedule": "0 23 * * *" }
   ],
   "headers": [
     {

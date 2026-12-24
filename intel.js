@@ -589,8 +589,10 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
     it.iocCount = iocCount(it.iocs);
     delete it.body; // keep the payload small
   }
-  if (watcher) status.push({ name: WATCHER, ok: Date.now() - watcher.pushedAt < 30 * 60e3, ms: 0, count: watcher.words.length,
-    error: Date.now() - watcher.pushedAt < 30 * 60e3 ? undefined : `last push ${Math.round((Date.now() - watcher.pushedAt) / 60e3)} min ago` });
+  if (watcher) { // saved every 3 hours while the VM runs
+    const h = (Date.now() - watcher.pushedAt) / 36e5;
+    status.push({ name: WATCHER, ok: h < 4, ms: 0, count: watcher.words.length, error: h < 4 ? undefined : `last data ${Math.round(h)} hours ago` });
+  }
   return {
     generated: Date.now(), ms: Date.now() - t0, watcher: live || undefined, sources: status.sort((a, b) => a.name.localeCompare(b.name)),
     items, cves: [...cves.slice(0, 200), ...cves.slice(200).filter(c => c.ai || c.au)],

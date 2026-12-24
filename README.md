@@ -48,7 +48,9 @@ The tests check every generated query with Microsoft's own KQL parser against th
 
 ## Alerts
 
-`.github/workflows/intel-alerts.yml` calls `/api/intel/cron` every 10 minutes, and Vercel calls it once a day as a fallback. New priority 1 CVEs, new reports with IOCs and new critical advisories go to everyone who switched on e-mail alerts.
+Vercel calls `/api/intel/cron` about once an hour. `vercel.json` holds 24 daily jobs for this, because the free plan runs each job once a day. `.github/workflows/intel-alerts.yml` is a second way, every six hours. New priority 1 CVEs, new reports with IOCs and new critical advisories go to everyone who switched on e-mail alerts.
+
+The free storage plan allows 2,000 writes and 10,000 reads in 30 days and locks the store for 30 days above that, team sign-in included. So a check without news writes nothing, the Threats Watcher data is saved every three hours, and page visits never write. Keep it that way when you change `api/intel.js`.
 
 ## Privacy
 

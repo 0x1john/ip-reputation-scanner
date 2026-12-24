@@ -261,7 +261,7 @@ function tiRepHunt() {
   tiModal(`<h2 class="t">Hunt this report</h2><p>${[plural(cves.length, 'CVE'), plural(news.filter(n => n.iocCount).length, 'story with IOCs', 'stories with IOCs'), ips.length ? plural(ips.length, 'attacker IP') + ' from Cloudflare' : '', asm.length ? plural(asm.length, 'open finding') : ''].filter(Boolean).join(', ')}, ${tiEsc(w.label)}. One query.</p>${kqlBox(opt => HUNTS.reportKql({ items: news, cves, ips, asm }, opt))}`);
 }
 function tiRepShow() { tiRenderReport(); tiLoadAsm(); tiLoadCf(); }
-function tiAuthChanged() { TI.asm = null; TI.cf = null; TI.asmErr = TI.cfErr = ''; if (TI.pane === 'report' && S.mode === 'intel') { tiLoadAsm(true); tiLoadCf(true); } }
+function tiAuthChanged() { TI.asm = null; TI.cf = null; TI.asmErr = TI.cfErr = ''; if (TI.pane === 'report' && S.mode === 'intel') { tiLoadAsm(true); tiLoadCf(true); } if (TI.started && (AUTH.token || TI.sub)) tiConfig(); }
 function tiRepHtml() {
   const { w, adv, news, victims } = tiRepData();
   const T = 'style="border-collapse:collapse;width:100%;font-size:12px;margin:4px 0 10px"', th = 'style="border:1px solid #9aa;padding:4px 6px;background:#06222e;color:#fff;text-align:left"',

@@ -483,5 +483,5 @@ document.addEventListener('DOMContentLoaded', () => {
   for (const d of document.querySelectorAll('dialog')) { d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { if (d.id === 'tiModal') { TI.hist = []; TI.tk++; } document.body.append($('notifStack')); }); }
   loadSettings(); renderKeys(); updateIPCount(); updateHashCount(); rebuildKeyManagers();
   addEventListener('hashchange', route); route();
-  authInit().then(() => { if (AUTH.token) tiConfig(); });
+  authInit();
 });

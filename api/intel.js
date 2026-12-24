@@ -42,10 +42,18 @@ const ASM_KEY = 'intel/asm.json';
 const ASM_SEV = ['Critical', 'High', 'Medium', 'Low', 'Info'];
 const ASM_STATUS = ['Open', 'In progress', 'Done', 'Accepted risk'];
 
-async function loadKey(key) {
-  try { const r = await auth.kvGet(key); if (r) return r; } catch { /* not found */ }
-  return { value: null, etag: null };
+const EMPTY = () => ({ value: null, etag: null });
+/** Read a stored value before changing it. Only "not there yet" counts as empty: after a failed read, saving would wipe the real data. */
+async function readKey(key) {
+  for (let i = 0; ; i++) {
+    try { return (await auth.kvGet(key)) || EMPTY(); } catch (e) {
+      if (/not.?found/i.test(`${e && e.name} ${e && e.message}`)) return EMPTY();
+      if (i === 2) { console.error('[intel] storage read', key, e); throw new Error('Storage did not answer. Nothing was changed, try again in a minute.'); }
+      await new Promise(ok => { setTimeout(ok, 300 * (i + 1)); });
+    }
+  }
 }
+const loadKey = key => readKey(key).catch(EMPTY); // only for caches and for data that is shown, never before a save
 let watcherCache = { at: 0, v: null };
 async function loadWatcher() {
   if (Date.now() - watcherCache.at < 30e3) return watcherCache.v;
@@ -198,8 +206,8 @@ function iocCsv(store, { days = 30, type = '' } = {}) {
     ...rows.map(e => [e.v, e.t, e.threat, e.src, e.refs[0], iso(e.first), iso(e.last), `Published IOC (${e.src}) – ${e.threat}`].map(csvCell).join(','))].join('\r\n') + '\r\n';
 }
 /** The IOC store, without what older versions should not have kept (google.com, pastebin.com, blockchain values …). */
-async function loadStore() {
-  const r = await loadKey(IOC_KEY), store = r.value || {}, before = Object.keys(store.iocs || {}).length;
+async function loadStore(read = loadKey) {
+  const r = await read(IOC_KEY), store = r.value || {}, before = Object.keys(store.iocs || {}).length;
   store.iocs = store.iocs || {}; store.reports = store.reports || {};
   const by = {}; for (const e of Object.values(store.iocs)) { const k = TYPE_KEY[e.t]; if (k) (by[k] = by[k] || []).push(e.v); }
   const ok = new Set(); for (const [k, v] of Object.entries(intel.cleanIocs(by))) for (const x of v) ok.add(`${IOC_TYPES[k]}|${k === 'urls' ? x : x.toLowerCase()}`);
@@ -208,10 +216,7 @@ async function loadStore() {
   return { value: store, etag: r.etag, cleaned: before - Object.keys(store.iocs).length };
 }
 
-async function loadState() {
-  try { const r = await auth.kvGet(STATE); if (r) return r; } catch { /* first run / not found */ }
-  return { value: null, etag: null };
-}
+const loadState = () => readKey(STATE);
 const saveState = (v, etag) => auth.kvPut(STATE, v, etag || undefined);
 
 function readBody(req, limit = 32 * 1024) {
@@ -285,7 +290,7 @@ async function runCron(req) {
       } catch { /* unreachable article */ }
     }
   }));
-  const ist = await loadStore();
+  const ist = await loadStore(readKey);
   const store = ist.value, reportsBefore = Object.keys(store.reports).length;
   let iocAdded = 0;
   for (const it of snap.items) if (it.iocCount) { iocAdded += mergeIocs(store, it.iocs, { threat: it.title.slice(0, 160), source: it.source, link: it.link }); upsertReport(store, it); }
@@ -451,7 +456,7 @@ function asmNextId(list) {
 }
 async function asmUpdate(email, body) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const cur = await loadKey(ASM_KEY);
+    const cur = await readKey(ASM_KEY);
     const st = cur.value || { scan: {}, findings: [] };
     const now = Date.now();
     if (body.op === 'scan') {
@@ -600,7 +605,7 @@ module.exports = async (req, res) => {
         if (aiLimited('asm:' + who.email, 120)) return send(429, { error: 'Too many changes – try later' });
         return send(200, await asmUpdate(who.email, await readBody(req, 512 * 1024)));
       }
-      return send(200, (await loadKey(ASM_KEY)).value || { scan: {}, findings: [] });
+      return send(200, (await readKey(ASM_KEY)).value || { scan: {}, findings: [] });
     }
     if (p === '/api/intel/cloudflare') {
       if (!who) return send(401, { error: 'Sign in to see Cloudflare trends' });
@@ -616,8 +621,8 @@ module.exports = async (req, res) => {
     return send(404, { error: 'Not found' });
   } catch (e) {
     console.error('[intel]', e);
-    const msg = /No advisories match|Unknown attack|Bad CVE|Bad finding|Bad op|Bad URL|Bad keyword|Source not allowed|Nothing to analyse|declined|cut off|Invalid JSON|Body too large/.test(e.message) ? e.message : 'Server error'; // details stay in the server log
-    if (!res.writableEnded) send(/^(Source not allowed|Bad|No advisories match)/.test(e.message) ? 400 : /^Unknown attack/.test(e.message) ? 404 : 500, { error: msg });
+    const msg = /No advisories match|Unknown attack|Bad CVE|Bad finding|Bad op|Bad URL|Bad keyword|Source not allowed|Nothing to analyse|declined|cut off|Invalid JSON|Body too large|Storage did not answer/.test(e.message) ? e.message : 'Server error'; // details stay in the server log
+    if (!res.writableEnded) send(/^(Source not allowed|Bad|No advisories match)/.test(e.message) ? 400 : /^Unknown attack/.test(e.message) ? 404 : /^Storage/.test(e.message) ? 503 : 500, { error: msg });
   }
 };
 module.exports._t = { iocCsv, mergeIocs, attackCsv, alertHtml, advisoryDoc, cachedAdvisories, backfillReports, upsertReport }; // for local tests

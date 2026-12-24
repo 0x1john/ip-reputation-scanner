@@ -438,6 +438,8 @@ function linkedCves(it, name) {
   }
   return out;
 }
+/** Threats Watcher words count only while they are news: nothing older than a day. */
+const liveWatcher = (w, now = Date.now()) => (w && now - w.pushedAt < 864e5 ? w : null);
 function buildActors(items, attacks, cves, watcher) {
   const map = new Map();
   const cveMap = new Map(cves.map(c => [c.cve, c]));
@@ -539,7 +541,8 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
     }
   }
   // Threats Watcher (Kali): its trending CVE words count as one more news source, + their article volume
-  for (const w of (watcher && watcher.words) || []) {
+  const live = liveWatcher(watcher);
+  for (const w of (live && live.words) || []) {
     const id = (w.name.match(/^CVE-\d{4}-\d{4,7}$/i) || [])[0];
     if (!id) continue;
     const cve = id.toUpperCase();
@@ -580,7 +583,7 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
     if (ai.length) c.ai = [...new Set(ai)];
     if (c.items.some(id => (itemById.get(id) || {}).au)) c.au = true;
   }
-  const actors = buildActors(items, attacks, cves, watcher);
+  const actors = buildActors(items, attacks, cves, live);
   for (const it of items) {
     it.actorNames = it.actors.map(a => a.name); delete it.actors;
     it.iocCount = iocCount(it.iocs);
@@ -589,7 +592,7 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
   if (watcher) status.push({ name: WATCHER, ok: Date.now() - watcher.pushedAt < 30 * 60e3, ms: 0, count: watcher.words.length,
     error: Date.now() - watcher.pushedAt < 30 * 60e3 ? undefined : `last push ${Math.round((Date.now() - watcher.pushedAt) / 60e3)} min ago` });
   return {
-    generated: Date.now(), ms: Date.now() - t0, sources: status.sort((a, b) => a.name.localeCompare(b.name)),
+    generated: Date.now(), ms: Date.now() - t0, watcher: live || undefined, sources: status.sort((a, b) => a.name.localeCompare(b.name)),
     items, cves: [...cves.slice(0, 200), ...cves.slice(200).filter(c => c.ai || c.au)],
     actors: actors.slice(0, 120).map(a => ({ ...a, iocs: undefined, iocCount: iocCount(a.iocs) })), attacks: attacks.slice(0, 200),
     _actorIocs: Object.fromEntries(actors.slice(0, 120).map(a => [a.name.toLowerCase(), a.iocs])),
@@ -631,4 +634,4 @@ async function article(link, title = '') {
   return { link: u.href, title: title || u.hostname, cves, iocs, iocCount: iocCount(iocs), hunts: H.matchHunts(title, text.slice(0, 1500), text), techs: [...new Set(text.match(/\bT1\d{3}(?:\.\d{3})?\b/g) || [])].slice(0, 40), text: text.slice(0, 60000) };
 }
 
-module.exports = { storyOf, aiTags, aiKql: H.aiKql, iocKql: KQL.iocKql, cveKql: H.cveKql, storyKql: H.storyKql, cleanIocs, families, templatePaths, loadCveCache, exportCveCache, cveCacheNew: () => cveNew, AU_RE, AU_COUNTRY, _h: { clip, tidy, tidySummary, get, htmlToText, tag, decodeEnt, cveRecord, parseRss, parseDate, hashId, iocCount }, build, article, cveDetail, extractIocs, extractCves, cleanWatcher, extractActors, WATCHER, FEEDS, ARTICLE_HOSTS };
+module.exports = { storyOf, aiTags, aiKql: H.aiKql, iocKql: KQL.iocKql, cveKql: H.cveKql, storyKql: H.storyKql, cleanIocs, families, templatePaths, loadCveCache, exportCveCache, cveCacheNew: () => cveNew, AU_RE, AU_COUNTRY, _h: { clip, tidy, liveWatcher, tidySummary, get, htmlToText, tag, decodeEnt, cveRecord, parseRss, parseDate, hashId, iocCount }, build, article, cveDetail, extractIocs, extractCves, cleanWatcher, extractActors, WATCHER, FEEDS, ARTICLE_HOSTS };

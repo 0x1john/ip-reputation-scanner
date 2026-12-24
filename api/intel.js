@@ -66,7 +66,6 @@ function cachedBuild() {
   cveWarm = cveWarm || loadKey(CVE_CACHE).then(r => intel.loadCveCache(r.value)); // CVE details survive cold starts
   if (snapMemo.p && Date.now() - snapMemo.at < 60e3) return snapMemo.p;
   snapMemo = { at: Date.now(), p: Promise.all([loadWatcher(), cveWarm]).then(([watcher]) => intel.build({ watcher }).then(snap => {
-    if (watcher) snap.watcher = watcher;
     snap.curated = CURATED.map(c => attackMeta(c, true));
     return snap;
   })) };

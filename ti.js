@@ -157,14 +157,15 @@ function drawOverview() {
     + tile('Priority 1 CVEs', p1.length, p1New ? `${p1New} new in 24 hours` : 'none new in 24 hours', 'data-go="intel/cves" data-pri="P1"')
     + tile('Exploited CVEs in the news', hot.length, kevNew ? `${kevNew} added to CISA KEV this week` : 'no new CISA KEV entry this week', 'data-go="intel/cves" data-pri="KEV"')
     + tile('Ransomware victims, 24 hours', vic, covers ? `${before} the day before` : 'from leak sites', 'data-go="intel/actors"'));
-  put('tiNote', `What attackers are doing now, from ${s.sources.length} live sources${ok < s.sources.length ? ` (${s.sources.length - ok} not answering)` : ''}.`);
+  const off = s.sources.filter(x => !x.ok).map(x => x.name);
+  put('tiNote', tiEsc(`What attackers are doing now, from ${plural(ok, 'live source')}.${off.length ? ` Not answering: ${off.slice(0, 3).join(', ')}${off.length > 3 ? ` and ${off.length - 3} more` : ''}.` : ''}`));
   const n = TI.more.news || 30;
   $('tiNewsCount').textContent = plural(items.length, 'report');
   put('tiNews', items.slice(0, n).map(itemRow).join('') + (items.length > n ? `<button class="more" data-more="news">Show ${Math.min(60, items.length - n)} more</button>` : '') || '<div class="empty">No report matches. Clear the search or the filters.</div>');
   put('tiRec', TI.recs.slice(0, 5).map(r => `<div class="it flex"><div style="min-width:0;flex:1"><button class="lnk" data-hunt="${r.hunt.id}">${tiEsc(r.hunt.name)}</button><div class="m">${plural(r.count, 'report')} this week · ${tiEsc(r.hunt.tactic)}</div></div><button class="btn btn-sm" data-hunt="${r.hunt.id}">Hunt</button></div>`).join('') || '<div class="empty">Nothing stands out this week.</div>');
   put('tiTrend', trends(s).map(t => `<div class="it flex"><div style="min-width:0;flex:1"><button class="lnk" ${t.attr}>${tiEsc(t.name)}</button><div class="m">${t.type} · ${plural(t.src, 'source')}</div></div>${t.move ? pill(t.move === 'New' ? 'p-bad' : 'p-warn', t.move) : ''}<b class="num">${t.n}</b></div>`).join('') || '<div class="empty">No topic has two reports yet.</div>');
-  const w = s.watcher, fresh = w && age(w.pushedAt) < 2 * DAY; $('tiWatcherCard').classList.toggle('hidden', !fresh);
-  if (fresh) { $('tiWatcherAt').textContent = tiAgo(w.pushedAt); put('tiWatcher', w.words.slice().sort((a, b) => b.m24 - a.m24).slice(0, 10).map(x => `<div class="it flex"><button class="lnk" style="flex:1" data-actor="${tiEsc(x.name)}">${tiEsc(x.name)}</button><span class="muted">${plural(x.m24, 'mention')} in 24 h</span></div>`).join('')); }
+  const w = s.watcher, words = ((w && w.words) || []).filter(x => x.m24 > 0).sort((a, b) => b.m24 - a.m24).slice(0, 10); $('tiWatcherCard').classList.toggle('hidden', !words.length);
+  if (words.length) { $('tiWatcherAt').textContent = tiAgo(w.pushedAt); put('tiWatcher', words.map(x => `<div class="it flex"><button class="lnk" style="flex:1" data-actor="${tiEsc(x.name)}">${tiEsc(x.name)}</button><span class="muted">${plural(x.m24, 'mention')} in 24 h</span></div>`).join('')); }
 }
 /** Topics by number of reports in the last 48 hours. "Up" compares the share of reports, not the count: sources only keep their latest articles, so older days always look quieter. */
 function trends(s) {

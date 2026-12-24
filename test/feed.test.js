@@ -1,7 +1,7 @@
 'use strict';
 // What is allowed into the live feed, and how its text is cleaned.
 const test = require('node:test'), assert = require('node:assert');
-const { _h: { parseRss, tidy, clip, tidySummary } } = require('../intel.js');
+const { _h: { parseRss, tidy, clip, tidySummary, liveWatcher } } = require('../intel.js');
 const { extractCves } = require('../kql.js');
 const enc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const rss = items => `<rss><channel>${items.map(([t, d, l]) => `<item>${t ? `<title>${enc(t)}</title>` : ''}<link>${l || 'https://example.org/' + Math.random()}</link><pubDate>Thu, 24 Dec 2026 10:00:00 GMT</pubDate><description>${enc(d)}</description></item>`).join('')}</channel></rss>`;
@@ -52,4 +52,9 @@ test('text is cut at the end of a word and publisher boilerplate is removed', ()
 });
 test('a CVE number that was cut off is not read as another CVE', () => {
   assert.deepEqual(extractCves('fixed CVE-2026-1564... then CVE-2026-156441, CVE-2026-9999… and CVE-2026-1111 [...] CVE-2026-2222. End'), ['CVE-2026-156441', 'CVE-2026-2222']);
+});
+test('Threats Watcher words older than a day are not used', () => {
+  const now = Date.now(), w = h => ({ pushedAt: now - h * 36e5, words: [{ name: 'CVE-2026-1111', posts: 5, m24: 0 }] });
+  assert.equal(liveWatcher(w(45), now), null); assert.equal(liveWatcher(null), null);
+  assert.equal(liveWatcher(w(2), now).words.length, 1);
 });

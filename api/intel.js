@@ -1,7 +1,7 @@
 'use strict';
 // Threat-intel feed API. Routes /api/intel/* are rewritten here (see vercel.json).
 //   GET  /api/intel/feed                 live snapshot (CDN-cached 60 s)
-//   GET  /api/intel/cve?id=CVE-…         one CVE + hunting KQL
+//   GET  /api/intel/cve?id=CVE-…         one CVE (record, EPSS, KEV, PoCs, exploit paths)
 //   GET  /api/intel/article?url=&title=  full article → IOCs + hunting KQL (known security publishers only)
 //   GET  /api/intel/config               which optional features are on
 //   GET  /api/intel/subscription         (signed in) am I subscribed to e-mail alerts?
@@ -9,8 +9,8 @@
 //   GET  /api/intel/cron                 poll + e-mail new P1 CVEs and new IOC reports (scheduler)
 //   POST /api/intel/ai {cve|link,title}  (signed in) Claude writes a tailored Sentinel hunt/rule
 //   POST /api/intel/watcher              Threats Watcher push from the Kali bridge (Bearer WATCHER_PUSH_SECRET)
-//   GET  /api/intel/keyword?w=           hunting KQL for a Threats Watcher trending word
-//   GET  /api/intel/iocs                 kept IOC store: counts, recent IOCs, watchlist rule KQL
+//   GET  /api/intel/keyword?w=           IOCs and CVEs known for an actor, malware family or trending word
+//   GET  /api/intel/iocs                 kept IOC store: counts, recent IOCs, reports that published them
 //   GET  /api/intel/iocs.csv?days=&type= Sentinel watchlist CSV (SearchKey = IndicatorValue); ?attack=<id> → one attack's IOCs
 //   GET  /api/intel/attack?id=           one attack (curated or report): story, all IOCs, hunting KQL
 //   GET  /api/intel/advisories           vendor PSIRT advisories (Fortinet, Microsoft, Cisco, Palo Alto, Ivanti, Chrome, CISA, ZDI, GitHub)
@@ -19,14 +19,14 @@
 //   GET  /api/intel/asm                  (signed in) Attack Surface Management findings + scan details (Daily report tab)
 //   POST /api/intel/asm {op,…}           (signed in) upsert | delete | import | scan
 //   GET  /api/intel/cloudflare?hours=    (signed in) Cloudflare external attack trends (needs CLOUDFLARE_API_TOKEN)
-//   POST /api/intel/report/kql {cves,itemIds,ips}  one hunting KQL for the Daily report (+ ASM assets when signed in)
 const intel = require('../intel');
 const auth = require('../auth');
 const advisory = require('../advisory');
 const cloudflare = require('../cloudflare');
+const { matchHunts } = require('../hunts');
 let reportMod; const report = new Proxy({}, { get: (_, k) => (reportMod = reportMod || require('../report'))[k] }); // lazy: pdfkit loads only for PDF/e-mail
 const CURATED = require('../data/attacks.json').map(c => ({ ...c, published: Date.parse(c.published) || Date.now() }));
-const ADV_CACHE = 'intel/advcache.json';
+const ADV_CACHE = 'intel/advcache.json', CVE_CACHE = 'intel/cvecache.json';
 
 const STATE = 'intel/state.json';
 const SITE = 'https://ip-reputation-scanner-chi.vercel.app';
@@ -53,10 +53,11 @@ async function loadWatcher() {
   watcherCache = { at: Date.now(), v };
   return v;
 }
-let snapMemo = { at: 0, p: null };
+let snapMemo = { at: 0, p: null }, cveWarm = null;
 function cachedBuild() {
+  cveWarm = cveWarm || loadKey(CVE_CACHE).then(r => intel.loadCveCache(r.value)); // CVE details survive cold starts
   if (snapMemo.p && Date.now() - snapMemo.at < 60e3) return snapMemo.p;
-  snapMemo = { at: Date.now(), p: loadWatcher().then(watcher => intel.build({ watcher }).then(snap => {
+  snapMemo = { at: Date.now(), p: Promise.all([loadWatcher(), cveWarm]).then(([watcher]) => intel.build({ watcher }).then(snap => {
     if (watcher) snap.watcher = watcher;
     snap.curated = CURATED.map(c => attackMeta(c, true));
     return snap;
@@ -109,31 +110,34 @@ async function mailAdvisory(to, q, intro) {
 const iocTotal = i => Object.values(i || {}).reduce((a, v) => a + v.length, 0);
 function attackMeta(r, pinned) {
   return { id: r.id, pinned: !!pinned, kind: r.kind || '', title: r.title, link: r.link, source: r.source, published: r.published,
-    summary: String(r.summary || '').slice(0, 420), story: (r.story || []).slice(0, 2), actors: r.actors || [], cves: r.cves || [], ai: r.ai || [], au: !!r.au,
+    hunts: r.hunts || matchHunts(r.title, `${r.summary || ''} ${(r.story || []).join(' ')}`), summary: intel._h.clip(String(r.summary || ''), 420), story: (r.story || []).slice(0, 2), actors: r.actors || [], cves: r.cves || [], ai: r.ai || [], au: !!r.au,
     iocCount: iocTotal(r.iocs), byType: Object.fromEntries(Object.entries(r.iocs || {}).map(([k, v]) => [k, v.length])) };
 }
 // Feed items that carry IOCs right now (so attacks show before the cron has stored them)
-async function liveReports() {
-  const snap = await cachedBuild().catch(() => ({ items: [] }));
+async function liveReports(wait = 2500) {
+  const none = { items: [] }, snap = await Promise.race([cachedBuild().catch(() => none), new Promise(ok => { setTimeout(ok, wait, none); })]); // the stored reports never wait long for the feed
   return (snap.items || []).filter(it => it.iocCount > 0).map(it => ({ id: it.id, title: it.title, link: it.link, source: it.source, published: it.published,
     summary: String(it.summary || '').slice(0, 700), story: intel.storyOf(it.summary, 3), actors: it.actorNames || [], cves: (it.cves || []).slice(0, 20),
-    ai: it.ai || [], au: !!it.au, iocs: it.iocs }));
+    ai: it.ai || [], au: !!it.au, hunts: it.hunts || [], techs: it.techs || [], iocs: it.iocs }));
 }
-async function allReports(store) {
+async function allReports(store, wait) {
   const out = { ...(store.reports || {}) }, links = new Set(Object.values(out).map(r => r.link));
-  for (const r of await liveReports()) if (!out[r.id] && !links.has(r.link)) out[r.id] = r;
+  for (const r of await liveReports(wait)) if (!out[r.id] && !links.has(r.link)) out[r.id] = r;
   return out;
 }
+// One report by id. A report too new to be stored is still in the feed, so a link or download on a cold server waits for it.
+const findReport = async (store, id) => CURATED.find(c => c.id === id) || (store.reports || {})[id] || (await allReports(store, 40000))[id];
+const GONE = 'This report is no longer stored. Reports are kept for 90 days.';
 function upsertReport(store, it) {
   const r = store.reports[it.id] || { id: it.id, first: Date.now(), iocs: {} };
   Object.assign(r, { title: it.title, link: it.link, source: it.source, published: it.published, summary: String(it.summary || '').slice(0, 700),
-    actors: it.actorNames || [], cves: (it.cves || []).slice(0, 20), ai: it.ai || [], au: !!it.au, last: Date.now() });
+    actors: it.actorNames || [], cves: (it.cves || []).slice(0, 20), ai: it.ai || [], au: !!it.au, hunts: it.hunts || r.hunts, techs: it.techs || r.techs, last: Date.now() });
   const story = it.story && it.story.length ? it.story : intel.storyOf(it.summary, 3);
   if (story.length && (!r.story || story.length >= r.story.length)) r.story = story;
   for (const [k, v] of Object.entries(it.iocs || {})) r.iocs[k] = [...new Set([...(r.iocs[k] || []), ...v])].slice(0, 500);
   store.reports[it.id] = r;
 }
-const TYPE_KEY = Object.fromEntries(Object.entries({ ips: 'ipv4', domains: 'domain', urls: 'url', sha256: 'sha256', sha1: 'sha1', md5: 'md5' }).map(([k, v]) => [v, k]));
+const TYPE_KEY = Object.fromEntries(Object.entries({ ips: 'ipv4', ip6: 'ipv6', domains: 'domain', urls: 'url', sha256: 'sha256', sha1: 'sha1', md5: 'md5' }).map(([k, v]) => [v, k]));
 function backfillReports(store) {
   const linked = new Set([...Object.values(store.reports).map(r => r.link), ...CURATED.map(c => c.link)]);
   const groups = {};
@@ -159,16 +163,15 @@ function attackCsv(r) {
   }
   return ['IndicatorValue,IndicatorType,Threat,Source,Reference,FirstSeen,LastSeen,Description', ...rows.map(x => x.map(csvCell).join(','))].join('\r\n') + '\r\n';
 }
-const attackKql = r => intel.iocKql(r.iocs || {}, `${r.title}\n// ${r.link}`);
 
 const safeEq = (a, b) => { const c = require('crypto'); const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && c.timingSafeEqual(x, y); };
 
 // ───────────────────────── IOC store (kept 90 days, exported as a Sentinel watchlist)
-const IOC_TYPES = { ips: 'ipv4', domains: 'domain', urls: 'url', sha256: 'sha256', sha1: 'sha1', md5: 'md5' };
+const IOC_TYPES = { ips: 'ipv4', ip6: 'ipv6', domains: 'domain', urls: 'url', sha256: 'sha256', sha1: 'sha1', md5: 'md5' };
 function mergeIocs(store, iocs, meta) {
   let added = 0;
   const now = Date.now();
-  for (const [k, list] of Object.entries(iocs || {})) {
+  for (const [k, list] of Object.entries(intel.cleanIocs(iocs))) {
     const type = IOC_TYPES[k]; if (!type) continue;
     for (const raw of list || []) {
       const v = String(raw).trim(); if (!v || v.length > 600) continue;
@@ -194,17 +197,15 @@ function iocCsv(store, { days = 30, type = '' } = {}) {
   return ['IndicatorValue,IndicatorType,Threat,Source,Reference,FirstSeen,LastSeen,Description',
     ...rows.map(e => [e.v, e.t, e.threat, e.src, e.refs[0], iso(e.first), iso(e.last), `Published IOC (${e.src}) – ${e.threat}`].map(csvCell).join(','))].join('\r\n') + '\r\n';
 }
-/** One combined rule over every table, driven by the TI_FEED_IOC watchlist (re-uses the IOC hunt legs). */
-function watchlistRule() {
-  const base = intel.iocKql({ ips: ['0.0.0.0'], domains: ['x.invalid'], sha256: ['0'.repeat(64)] }, `${WATCHLIST} watchlist (Threat Intel tab → IOC store → CSV)`);
-  const wl = t => `toscalar(_GetWatchlist('${WATCHLIST}') | where IndicatorType ${t} | summarize make_set(tolower(tostring(SearchKey)), 20000))`;
-  return base
-    .replace(/^let iocIPs = .*$/m, `let iocIPs = ${wl('== "ipv4"')};`)
-    .replace(/^let iocDomains = .*$/m, `let iocDomains = array_concat(${wl('== "domain"')},\n    toscalar(_GetWatchlist('${WATCHLIST}') | where IndicatorType == "url" | summarize make_set(tolower(tostring(parse_url(tostring(SearchKey)).Host)), 20000)));`)
-    .replace(/^let iocHashes = .*$/m, `let iocHashes = ${wl('in ("sha256", "sha1", "md5")')};`)
-    .replace(/^\/\/ \d+ IPs, \d+ domains, \d+ hashes$/m, `// Upload the CSV as watchlist "${WATCHLIST}" (SearchKey = IndicatorValue); refresh it daily. Threat = report the IP came from.`)
-    .replace(/^let iocAll = (.*)$/m, `let iocAll = $1\nlet iocThreat = toscalar(_GetWatchlist('${WATCHLIST}') | summarize make_bag(bag_pack(tolower(tostring(SearchKey)), strcat(Threat, " | ", Reference))));`)
-    + `\n| extend Threat = tostring(iocThreat[tolower(IP)])`;
+/** The IOC store, without what older versions should not have kept (google.com, pastebin.com, blockchain values …). */
+async function loadStore() {
+  const r = await loadKey(IOC_KEY), store = r.value || {}, before = Object.keys(store.iocs || {}).length;
+  store.iocs = store.iocs || {}; store.reports = store.reports || {};
+  const by = {}; for (const e of Object.values(store.iocs)) { const k = TYPE_KEY[e.t]; if (k) (by[k] = by[k] || []).push(e.v); }
+  const ok = new Set(); for (const [k, v] of Object.entries(intel.cleanIocs(by))) for (const x of v) ok.add(`${IOC_TYPES[k]}|${k === 'urls' ? x : x.toLowerCase()}`);
+  store.iocs = Object.fromEntries(Object.entries(store.iocs).filter(([id]) => ok.has(id)));
+  for (const [id, x] of Object.entries(store.reports)) { x.iocs = intel.cleanIocs(x.iocs); if (!iocTotal(x.iocs)) delete store.reports[id]; }
+  return { value: store, etag: r.etag, cleaned: before - Object.keys(store.iocs).length };
 }
 
 async function loadState() {
@@ -225,17 +226,22 @@ const escH = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
 
 // ───────────────────────── e-mail alerts
 function alertHtml(cves, reports, intro, watch = []) {
-  const pre = q => `<pre style="background:#0b1220;color:#cbd5e1;padding:10px;border-radius:8px;font-size:11px;white-space:pre-wrap;max-height:none">${escH(q.length > 6000 ? q.slice(0, 6000) + '\n// … truncated – full query on the site' : q)}</pre>`;
+  // Gmail hides everything after 102 KB, and half a query does not run: whole queries while there is room, and always a link to the query on the site
+  let room = 80000 - (cves.length + reports.length + watch.length) * 1600;
+  const query = (kql, hash) => {
+    const q = escH(kql), fits = q.length < room; if (fits) room -= q.length + 300;
+    return `<p style="margin:10px 0"><a href="${SITE}/#${hash}" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;font-weight:600;border-radius:8px;padding:8px 14px">Open the hunting query</a></p>${fits ? `<div style="color:#6b7280;font-size:12px">Or copy it from here into Sentinel, Logs. It covers the last 7 days.</div><pre style="background:#f4f6f9;color:#1f2937;border:1px solid #e5e7eb;padding:10px;border-radius:8px;font-size:11px;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere">${q}</pre>` : ''}`;
+  };
   const cveBlocks = cves.map(c => `<div style="border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin:12px 0">
     <div style="font-size:16px;font-weight:700"><a href="https://nvd.nist.gov/vuln/detail/${escH(c.cve)}">${escH(c.cve)}</a> <span style="color:#dc2626">${escH(c.priority)}</span> ${c.kev ? '<span style="background:#dc2626;color:#fff;border-radius:4px;padding:0 6px;font-size:11px">CISA KEV</span>' : ''}</div>
     <div style="color:#374151">${escH(c.vendor || '')} ${escH(c.product || '')}</div>
     <div style="color:#6b7280;font-size:12px">CVSS ${escH(c.cvss ?? 'n/a')} · EPSS ${c.epss != null ? (c.epss * 100).toFixed(1) + '%' : 'n/a'} · exploitation ${escH(c.exploitation || 'n/a')} · PoCs ${(c.pocs || []).length} · sources: ${escH((c.sources || []).join(', '))}</div>
     <p style="color:#111827">${escH((c.description || '').slice(0, 500))}</p>
-    <div style="font-weight:600">Sentinel hunting query (lookback 7d – set 1h for an analytics rule):</div>${pre(c.kql || '')}</div>`).join('');
+    ${query(intel.cveKql(c), `cve/${c.cve}`)}</div>`).join('');
   const repBlocks = reports.map(r => `<div style="border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin:12px 0">
     <div style="font-size:15px;font-weight:700"><a href="${escH(r.link)}">${escH(r.title)}</a></div>
     <div style="color:#6b7280;font-size:12px">${escH(r.source)} · ${r.iocCount} IOCs ${r.cves && r.cves.length ? '· ' + escH(r.cves.join(', ')) : ''}</div>
-    <p>${escH(r.summary || '')}</p>${pre(r.kql || '')}</div>`).join('');
+    <p>${escH(r.summary || '')}</p>${query(intel.storyKql({ ...r, hunts: [] }), `attack/${encodeURIComponent(r.id)}`)}</div>`).join('');
   return `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:900px">
     <h2 style="margin:0">🛰️ Threat Intel alert</h2><p style="color:#4b5563">${escH(intro)} <a href="${SITE}/#intel">Open the live feed</a></p>
     ${cves.length ? `<h3>New priority-1 vulnerabilities (${cves.length})</h3>${cveBlocks}` : ''}
@@ -243,7 +249,7 @@ function alertHtml(cves, reports, intro, watch = []) {
     ${watch.length ? `<h3>Threats Watcher (Kali) – high-impact trends (${watch.length})</h3>${watch.map(x => `<div style="border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin:12px 0">
       <div style="font-size:15px;font-weight:700">${escH(x.keywords)} <span style="color:#dc2626">${escH(x.alert)}/10</span> <span style="color:#6b7280;font-size:12px">${escH(x.impact)} · ${escH(x.sectors)}</span></div>
       <p>${escH(x.text)}</p><div style="color:#6b7280;font-size:12px">${escH(x.why)}</div>
-      <div style="font-size:12px"><a href="${SITE}/#intel">Hunting KQL for this trend in the Threat Intel tab</a></div></div>`).join('')}` : ''}
+      <div style="font-size:12px"><a href="${SITE}/#intel">Open Threat intel for the hunting query</a></div></div>`).join('')}` : ''}
     <p style="color:#9ca3af;font-size:11px">You get this because you subscribed on the SOC Threat Scanner. Unsubscribe in the Threat Intel tab.</p></div>`;
 }
 const alertText = (cves, reports, watch = []) => [
@@ -272,35 +278,49 @@ async function runCron(req) {
       const it = toRead[pi++];
       state.read[it.id] = Date.now();
       try {
-        const a = await intel.article(it.link, `${it.source}: ${it.title}`);
-        if (a.iocCount > (it.iocCount || 0)) Object.assign(it, { iocs: a.iocs, iocCount: a.iocCount, kql: a.kql });
+        const a = await intel.article(it.link, it.title);
+        if (a.iocCount > (it.iocCount || 0)) Object.assign(it, { iocs: a.iocs, iocCount: a.iocCount });
+        it.hunts = [...new Set([...(it.hunts || []), ...a.hunts])].slice(0, 6); if (a.techs.length) it.techs = a.techs;
         it.story = intel.storyOf(a.text);
       } catch { /* unreachable article */ }
     }
   }));
-  const ist = await loadKey(IOC_KEY);
-  const store = ist.value || { iocs: {} };
+  const ist = await loadStore();
+  const store = ist.value, reportsBefore = Object.keys(store.reports).length;
   let iocAdded = 0;
-  store.reports = store.reports || {};
   for (const it of snap.items) if (it.iocCount) { iocAdded += mergeIocs(store, it.iocs, { threat: it.title.slice(0, 160), source: it.source, link: it.link }); upsertReport(store, it); }
   for (const c of CURATED) iocAdded += mergeIocs(store, { ips: c.iocs.ips, domains: c.iocs.domains, urls: c.iocs.urls, sha256: c.iocs.sha256 }, { threat: c.title.slice(0, 160), source: c.source.slice(0, 80), link: c.link });
-  pruneIocs(store); backfillReports(store); pruneReports(store); store.updated = Date.now();
-  try { await auth.kvPut(IOC_KEY, store, ist.etag || undefined); } catch { await auth.kvPut(IOC_KEY, store); }
+  pruneIocs(store); backfillReports(store); pruneReports(store);
+  if (iocAdded || ist.cleaned || Object.keys(store.reports).length !== reportsBefore || Date.now() - (store.updated || 0) > 3 * 36e5) { // nothing new → no write
+    store.updated = Date.now();
+    try { await auth.kvPut(IOC_KEY, store, ist.etag || undefined); } catch { await auth.kvPut(IOC_KEY, store); }
+  }
+  if (intel.cveCacheNew() >= 5) await auth.kvPut(CVE_CACHE, intel.exportCveCache()).catch(() => {});
+  const now = Date.now();
   const newCves = snap.cves.filter(c => c.priority === 'P1' && !state.cves[c.cve]);
-  const newReports = snap.items.filter(i => i.iocCount >= 3 && i.kql && !state.items[i.id]);
+  const newReports = snap.items.filter(i => i.iocCount >= 3 && !state.items[i.id]);
   // Threats Watcher AI summaries rated Critical (9-10/10; Gemini rates most items 8)
-  state.watch = state.watch || {};
+  state.watch = state.watch || {}; state.adv = state.adv || {};
   const w = await loadWatcher();
   const newWatch = ((w && w.summaries) || []).filter(x => x.alert >= 9 && x.id && !state.watch[x.id]).slice(0, 5);
-  for (const c of newCves) if (!c.kql) Object.assign(c, await intel.cveDetail(c.cve).catch(() => ({})));
-  const now = Date.now();
+  // vendor advisories: new Critical / actively-exploited ones (≤3 days old)
+  let newAdv = [], advError = null;
+  try {
+    const adv = await cachedAdvisories(true);
+    newAdv = adv.items.filter(a => (a.severity === 'Critical' || a.exploited) && (a.publisher !== 'GitHub' || a.ai) && now - a.published < 3 * 864e5 && !state.adv[a.id]);
+  } catch (e) { advError = String(e.message || e).slice(0, 200); }
   newCves.forEach(c => { state.cves[c.cve] = now; });
   newReports.forEach(i => { state.items[i.id] = now; });
   newWatch.forEach(x => { state.watch[x.id] = now; });
-  for (const m of [state.cves, state.items, state.read, state.watch]) for (const [k, t] of Object.entries(m)) if (now - t > 30 * 864e5) delete m[k];
+  newAdv.forEach(a => { state.adv[a.id] = now; });
+  for (const [m, days] of [[state.cves, 30], [state.items, 30], [state.read, 30], [state.watch, 30], [state.adv, 60]]) for (const [k, t] of Object.entries(m)) if (now - t > days * 864e5) delete m[k];
+  const { armed, advArmed } = state;
+  Object.assign(state, { armed: true, advArmed: true, lastRun: now }); // the first run only records the backlog
+  // claim first, then send: when two runs overlap only one of them can save, so nobody gets the same alert twice
+  try { await saveState(state, st.etag); } catch (e) { return { skipped: 'another run saved first', detail: String(e.message || e).slice(0, 120) }; }
   const to = [...new Set([...(state.subscribers || []), ...ALERT_TO])];
-  let mailed = 0, error = null;
-  if (state.armed && to.length && (newCves.length || newReports.length || newWatch.length) && auth.MAILER) {
+  let mailed = 0, error = null, advMailed = 0;
+  if (armed && to.length && (newCves.length || newReports.length || newWatch.length) && auth.MAILER) {
     const subj = [newCves.length && `${newCves.length} new P1 CVE${newCves.length > 1 ? 's' : ''} (${newCves.slice(0, 3).map(c => c.cve).join(', ')})`,
       newReports.length && `${newReports.length} new IOC report${newReports.length > 1 ? 's' : ''}`,
       newWatch.length && `Threats Watcher: ${newWatch.slice(0, 2).map(x => x.keywords).join(', ')}`].filter(Boolean).join(' + ');
@@ -308,27 +328,17 @@ async function runCron(req) {
       await auth.sendMail(to.join(','), `🛰️ Threat intel: ${subj}`, alertText(newCves, newReports, newWatch),
         alertHtml(newCves, newReports, `Detected ${new Date().toUTCString()}.`, newWatch));
       mailed = to.length;
-    } catch (e) { error = e.message; }
+    } catch (e) { error = e.message; newCves.forEach(c => { delete state.cves[c.cve]; }); newReports.forEach(i => { delete state.items[i.id]; }); newWatch.forEach(x => { delete state.watch[x.id]; }); }
   }
-  // vendor advisories: new Critical / actively-exploited ones (≤3 days old) → advisory PDF, by e-mail
-  state.adv = state.adv || {};
-  let newAdv = [], advMailed = 0, advError = null;
-  try {
-    const adv = await cachedAdvisories(true);
-    newAdv = adv.items.filter(a => (a.severity === 'Critical' || a.exploited) && (a.publisher !== 'GitHub' || a.ai) && now - a.published < 3 * 864e5 && !state.adv[a.id]);
-    newAdv.forEach(a => { state.adv[a.id] = now; });
-    if (state.advArmed && newAdv.length && to.length && auth.MAILER) {
-      const au = newAdv.filter(a => a.au).length;
+  if (advArmed && newAdv.length && to.length && auth.MAILER) {
+    const au = newAdv.filter(a => a.au).length;
+    try {
       await mailAdvisory(to, { ids: newAdv.map(a => a.id).join(',') },
-        `${newAdv.length} new critical / actively exploited advisor${newAdv.length > 1 ? 'ies' : 'y'}${au ? ` (${au} relevant to Australia)` : ''} detected ${new Date().toUTCString()}. Hunting KQL for each CVE: ${SITE}/#intel`);
+        `${newAdv.length} new critical / actively exploited advisor${newAdv.length > 1 ? 'ies' : 'y'}${au ? ` (${au} relevant to Australia)` : ''} detected ${new Date().toUTCString()}. Hunting query for each one: ${SITE}/#intel/adv`);
       advMailed = to.length;
-    }
-  } catch (e) { advError = String(e.message || e).slice(0, 200); }
-  for (const [k, t] of Object.entries(state.adv)) if (now - t > 60 * 864e5) delete state.adv[k];
-  state.advArmed = true;
-  state.armed = true; // the first run only records the backlog
-  state.lastRun = now;
-  try { await saveState(state, st.etag); } catch { await saveState(state); }
+    } catch (e) { advError = String(e.message || e).slice(0, 200); newAdv.forEach(a => { delete state.adv[a.id]; }); }
+  }
+  if (error || (advError && advArmed && newAdv.length)) await saveState(state).catch(() => {}); // mail failed: forget the claim, the next run tries again
   return { newCves: newCves.map(c => c.cve), newReports: newReports.map(i => i.title), newWatch: newWatch.map(x => x.keywords),
     articlesRead: toRead.length, iocAdded, iocTotal: Object.keys(store.iocs).length, reports: Object.keys(store.reports).length, mailed, recipients: to.length, error, buildMs: snap.ms,
     newAdvisories: newAdv.map(a => `${a.vendor}: ${a.product} ${a.cves[0] || a.ref}`), advMailed, advError };
@@ -366,12 +376,18 @@ const AI_SCHEMA = {
 };
 const AI_SYSTEM = `You are a senior Microsoft Sentinel detection engineer for an MSSP SOC. You write ONE KQL query per threat:
 a single "union isfuzzy=true" of sections, each section projected to the same columns
-Section, Severity, Entity, IP, Events, FirstSeen, LastSeen, Detail — then sort High first.
+Severity, Section, Host, Account, IP, Indicator, Events, FirstSeen, LastSeen, Technique, Detail — then sort High first.
+Severity is High, Medium, Low or Informational; Technique is the MITRE ATT&CK ID; Indicator is the IOC or artefact that matched. Use "" where a table has no such value.
 Start with: let lookback = 7d;      // analytics rule: 1h
 Use only these tables and columns (they exist in the client workspaces; isfuzzy skips tables a client lacks):
 - SecurityEvent (EventID, Computer, Account, AccountName, TargetUserName, SubjectUserName, IpAddress, LogonType, CommandLine, NewProcessName, ParentProcessName, Process)
 - WindowsEvent (EventID, Computer, EventData)
-- DeviceProcessEvents / DeviceFileEvents / DeviceNetworkEvents / DeviceEvents / DeviceRegistryEvents / DeviceImageLoadEvents (standard Defender XDR schema: DeviceName, AccountName, FileName, FolderPath, SHA256, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessParentFileName, RemoteIP, RemotePort, RemoteUrl, ActionType, AdditionalFields)
+- DeviceProcessEvents (DeviceName, AccountName, FileName, FolderPath, SHA256, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessParentFileName)
+- DeviceFileEvents (DeviceName, ActionType, FileName, FolderPath, SHA256, FileOriginUrl, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine)
+- DeviceNetworkEvents (DeviceName, ActionType, RemoteIP, RemotePort, RemoteUrl, LocalIP, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine)
+- DeviceRegistryEvents (DeviceName, ActionType, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine)
+- DeviceImageLoadEvents (DeviceName, FileName, FolderPath, SHA256, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessFolderPath, InitiatingProcessCommandLine)
+- DeviceEvents (DeviceName, ActionType, AccountName, FileName, ProcessCommandLine, RemoteIP, RemoteUrl, AdditionalFields, InitiatingProcessFileName, InitiatingProcessCommandLine)
 - DeviceTvmSoftwareVulnerabilities (CveId, DeviceName, SoftwareVendor, SoftwareName, SoftwareVersion) – Defender portal only
 - SigninLogs / AADNonInteractiveUserSignInLogs (UserPrincipalName, IPAddress, AppDisplayName, ResultType, UserAgent, Location)
 - AuditLogs (OperationName, InitiatedBy, TargetResources, Result)
@@ -382,11 +398,11 @@ Use only these tables and columns (they exist in the client workspaces; isfuzzy 
 - CommonSecurityLog (FortiGate/CEF: DeviceVendor, DeviceProduct, DeviceName, Activity, DeviceAction, SourceIP, DestinationIP, DestinationPort, RequestURL, AdditionalExtensions, Message)
 - Syslog (Computer, HostIP, ProcessName, SyslogMessage), DnsEvents (Computer, ClientIP, Name, IPAddresses)
 - W3CIISLog (cIP, csMethod, csUriStem, csUriQuery, csUserAgent, csHost, scStatus, Computer)
-- CloudflareV2_CL (ClientIP, ClientRequestHost, ClientRequestMethod, ClientRequestPath, ClientRequestURI, ClientRequestUserAgent, EdgeResponseStatus, WAFAction, SecurityActions)
+- CloudflareV2_CL (ClientIP, ClientRequestHost, ClientRequestMethod, ClientRequestPath, ClientRequestURI, ClientRequestUserAgent, EdgeResponseStatus, SecurityActions)
 - SecurityAlert (AlertName, Description, ProductName, CompromisedEntity, Entities, ExtendedProperties)
 - ThreatIntelIndicators (ObservableKey, ObservableValue, Confidence, IsActive, Revoked, ValidUntil, Data)
 Rules: prefer exact artefacts from the reporting (exploit URI paths, parameters, user agents, file names, child processes,
-registry keys, IOCs) over generic behaviour; every section filters TimeGenerated > ago(lookback); never invent IOCs;
+registry keys, IOCs) over generic behaviour; every section filters TimeGenerated > ago(lookback); scStatus in W3CIISLog is text, so compare it with "200"; never invent IOCs;
 escape regexes for KQL verbatim strings (@"...") correctly; keep it runnable as-is.`;
 
 async function aiRule(body) {
@@ -478,7 +494,7 @@ module.exports = async (req, res) => {
   try {
     if (p === '/api/intel/feed') {
       const { _actorIocs, ...snap } = await cachedBuild();
-      return send(200, snap, 'public, max-age=30, s-maxage=60, stale-while-revalidate=600');
+      return send(200, snap, 'public, max-age=20, s-maxage=60, stale-while-revalidate=86400'); // an old copy at once, the page asks again for the fresh one
     }
     if (p === '/api/intel/watcher' && req.method === 'POST') {
       if (!WATCHER_SECRET || !safeEq(req.headers.authorization || '', `Bearer ${WATCHER_SECRET}`)) return send(401, { error: 'Unauthorized' });
@@ -492,8 +508,8 @@ module.exports = async (req, res) => {
       const snap = await cachedBuild();
       const w = ((snap.watcher || { words: [] }).words.find(x => x.name.toLowerCase() === k)) || {};
       const a = snap.actors.find(x => x.name.toLowerCase() === k);
-      const meta = a ? { ...w, ...a, iocs: snap._actorIocs[k] || {}, urls: w.urls } : w;
-      return send(200, { word, actor: a || null, kql: intel.keywordKql(a ? a.name : word, meta) }, 'public, s-maxage=120');
+      const meta = { urls: w.urls || [], ...(a ? { kind: a.kind, origin: a.origin, cves: a.cves, iocs: snap._actorIocs[k] || {} } : {}) };
+      return send(200, { word: a ? a.name : word, actor: a || null, meta }, 'public, s-maxage=120');
     }
     if (p === '/api/intel/advisories') {
       const r = await cachedAdvisories();
@@ -509,17 +525,17 @@ module.exports = async (req, res) => {
     }
     if (p === '/api/intel/attack') {
       const id = String(u.searchParams.get('id') || '');
-      const store = (await loadKey(IOC_KEY)).value || { iocs: {}, reports: {} };
-      const r = CURATED.find(c => c.id === id) || (await allReports(store))[id];
-      if (!r) return send(404, { error: 'Unknown attack' });
-      return send(200, { ...r, pinned: !!r.pinned, iocCount: iocTotal(r.iocs), kql: attackKql(r) }, 'public, s-maxage=120');
+      const store = (await loadStore()).value;
+      const r = await findReport(store, id);
+      if (!r) return send(404, { error: GONE });
+      return send(200, { ...r, pinned: !!r.pinned, iocCount: iocTotal(r.iocs), hunts: attackMeta(r).hunts }, 'public, s-maxage=120');
     }
     if (p === '/api/intel/iocs' || p === '/api/intel/iocs.csv') {
-      const store = (await loadKey(IOC_KEY)).value || { iocs: {} };
+      const store = (await loadStore()).value;
       if (p.endsWith('.csv') && u.searchParams.get('attack')) {
         const id = u.searchParams.get('attack');
-        const r = CURATED.find(c => c.id === id) || (await allReports(store))[id];
-        if (!r) return send(404, { error: 'Unknown attack' });
+        const r = await findReport(store, id);
+        if (!r) return send(404, { error: GONE });
         res.statusCode = 200;
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', `attachment; filename="IOC_${String(r.title).replace(/[^\w]+/g, '_').slice(0, 50)}.csv"`);
@@ -540,7 +556,6 @@ module.exports = async (req, res) => {
       return send(200, { updated: store.updated || null, total: all.length, byType, watchlist: WATCHLIST,
         last24h: all.filter(e => Date.now() - e.first < 864e5).length,
         recent: all.sort((a, b) => b.first - a.first).slice(0, 300).map(e => ({ v: e.v, t: e.t, threat: e.threat, src: e.src, ref: e.refs[0], first: e.first, last: e.last })),
-        rule: watchlistRule(),
         attacks: [...CURATED.map(c => attackMeta(c, true)), ...Object.values(await allReports(store)).sort((a, b) => b.published - a.published).slice(0, 200).map(r => attackMeta(r))] },
         'public, s-maxage=120');
     }
@@ -565,7 +580,7 @@ module.exports = async (req, res) => {
       await setSubscription(who.email, !!on);
       if (on && auth.MAILER) {
         const snap = await cachedBuild();
-        const p1 = snap.cves.filter(c => c.priority === 'P1' && c.kql).slice(0, 5);
+        const p1 = snap.cves.filter(c => c.priority === 'P1').slice(0, 5);
         await auth.sendMail(who.email, '🛰️ Threat intel alerts are on', alertText(p1, []),
           alertHtml(p1, [], 'You are subscribed. From now on you get an e-mail whenever a new priority-1 CVE or a threat report with IOCs appears. These are the current top P1 threats:'));
       }
@@ -578,15 +593,6 @@ module.exports = async (req, res) => {
       const body = await readBody(req);
       const extra = (Array.isArray(body.to) ? body.to : String(body.to || '').split(/[,;\s]+/)).map(auth.normEmail).filter(e => e && auth.emailAllowed(e)).slice(0, 10);
       return send(200, await mailAdvisory([...new Set([who.email, ...extra])], advQuery(body), body.note ? String(body.note).slice(0, 500) : ''));
-    }
-    if (p === '/api/intel/report/kql' && req.method === 'POST') {
-      const body = await readBody(req, 256 * 1024);
-      const snap = await cachedBuild();
-      const ids = new Set((Array.isArray(body.itemIds) ? body.itemIds : []).map(String).slice(0, 300));
-      const items = snap.items.filter(i => ids.has(i.id));
-      const asm = who ? (((await loadKey(ASM_KEY)).value || {}).findings || []).filter(f => f.status !== 'Done' && f.status !== 'Accepted risk') : [];
-      const kql = intel.reportKql({ items, cves: (Array.isArray(body.cves) ? body.cves : []).slice(0, 300), ips: (Array.isArray(body.ips) ? body.ips : []).map(String).slice(0, 200), asm });
-      return send(200, { kql, counts: { cves: (body.cves || []).length, reports: items.length, iocReports: items.filter(i => i.iocCount).length, asmFindings: asm.length, cfIps: (body.ips || []).length }, asmIncluded: !!who });
     }
     if (p === '/api/intel/asm') {
       if (!who) return send(401, { error: 'Sign in to see ASM findings' });
@@ -614,4 +620,4 @@ module.exports = async (req, res) => {
     if (!res.writableEnded) send(/^(Source not allowed|Bad|No advisories match)/.test(e.message) ? 400 : /^Unknown attack/.test(e.message) ? 404 : 500, { error: msg });
   }
 };
-module.exports._t = { watchlistRule, iocCsv, mergeIocs, attackCsv, attackKql, advisoryDoc, cachedAdvisories, backfillReports, upsertReport }; // for local tests
+module.exports._t = { iocCsv, mergeIocs, attackCsv, alertHtml, advisoryDoc, cachedAdvisories, backfillReports, upsertReport }; // for local tests

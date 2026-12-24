@@ -1,0 +1,7 @@
+{
+  "name": "ip-reputation-scanner-tests",
+  "private": true,
+  "description": "Development only. Checks every generated KQL query with Microsoft's own parser and runs it against sample logs. Never deployed.",
+  "scripts": { "test": "node --test" },
+  "dependencies": { "@kusto/language-service-next": "12.4.1" }
+}

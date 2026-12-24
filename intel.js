@@ -1,11 +1,9 @@
 'use strict';
-// Threat-intel engine: pulls security news / research / exploited-CVE feeds in parallel, extracts CVEs + IOCs,
-// enriches CVEs (CISA KEV, FIRST EPSS, CVE.org CNA+ADP, public PoCs), scores what is trending and builds
-// Microsoft Sentinel KQL (one combined hunting query per threat, `Section` column per data source).
-//
-// KQL only uses tables present in the SOC workspace: W3CIISLog, CommonSecurityLog (FortiGate), Device* (Defender XDR),
-// SigninLogs, CloudAppEvents, ThreatIntelIndicators. DeviceTvmSoftwareVulnerabilities is used under union isfuzzy=true
-// (it only exists when the query runs in the Defender / unified portal).
+// Threat-intel engine: pulls security news / research / exploited-CVE feeds in parallel, extracts CVEs + IOCs, enriches CVEs
+// (CISA KEV, FIRST EPSS, CVE.org CNA+ADP, public PoCs, exploit paths from Nuclei) and scores what is trending.
+// Indicators and KQL live in kql.js + hunts.js, which the page loads too, so the feed itself carries no queries.
+const KQL = require('./kql'), H = require('./hunts');
+const { extractIocs, extractCves, CVE_RE, cleanIocs, iocCount } = KQL;
 
 const UA = 'Mozilla/5.0 (compatible; SOC-ThreatIntel/1.0; +https://ip-reputation-scanner-chi.vercel.app)';
 
@@ -36,8 +34,9 @@ const FEEDS = [
   { name: 'Embrace The Red (AI)', url: 'https://embracethered.com/blog/index.xml', type: 'research', ai: true, days: 30 },
   { name: 'Simon Willison – prompt injection', url: 'https://simonwillison.net/tags/prompt-injection.atom', type: 'research', ai: true, days: 30,
     only: /inject|exfiltrat|attack|vulnerab|secur|jailbreak|leak|lethal trifecta|malicious/i },
-  { name: 'AI Incident Database', url: 'https://incidentdatabase.ai/rss.xml', type: 'news', ai: true, days: 30,
-    only: /hack|breach|attack|fraud|scam|phish|malware|ransom|deepfake|voice clon|impersonat|exploit|unauthori[sz]ed|stole|leak|inject|jailbreak|cyber/i },
+  { name: 'AI Incident Database', url: 'https://incidentdatabase.ai/rss.xml', type: 'news', ai: true, days: 30, mixed: true,
+    only: /hack|breach|cyber|fraud|scam|phish|malware|ransom|deepfake|voice clon|impersonat|exploit|unauthori[sz]ed access|stealer|leaks?\b|inject|jailbreak/i,
+    not: /\bdrones?\b|missile|air ?strike|air defen[cs]e|killed|embassy/i },
   { name: 'CISA KEV', kind: 'kev', type: 'structured', url: 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json' },
   { name: 'NVD Critical (24h)', kind: 'nvd', type: 'structured', url: 'https://services.nvd.nist.gov/rest/json/cves/2.0' },
 ];
@@ -83,6 +82,22 @@ async function get(url, { timeout = 9000, json = false, headers = {} } = {}) {
   return json ? r.json() : r.text();
 }
 
+const pages = new Map(); // url → last good copy, so an unchanged feed costs a 304 and a slow site falls back to its last answer
+async function getPage(url, { timeout = 8000, fresh = 0, stale = false, headers = {} } = {}) {
+  const m = pages.get(url);
+  if (m && Date.now() - m.at < fresh) return m.body;
+  const h = { 'User-Agent': UA, Accept: '*/*', ...headers };
+  if (m && m.etag) h['If-None-Match'] = m.etag; else if (m && m.mod) h['If-Modified-Since'] = m.mod;
+  const go = () => fetch(url, { headers: h, signal: AbortSignal.timeout(timeout), redirect: 'follow' });
+  const t0 = Date.now(); let r;
+  try { r = await go(); if (r.status >= 500) throw new Error(`HTTP ${r.status}`); } catch (e) { if (stale && m) return m.body; if (Date.now() - t0 > 2500) throw e; await new Promise(ok => setTimeout(ok, 300)); r = await go(); } // one quick retry
+  if (r.status === 304 && m) { m.at = Date.now(); return m.body; }
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const body = await r.text();
+  pages.set(url, { at: Date.now(), etag: r.headers.get('etag'), mod: r.headers.get('last-modified'), body });
+  return body;
+}
+
 // ───────────────────────────── text + extraction
 const decodeEnt = s => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
   .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d))
@@ -98,57 +113,6 @@ function htmlToText(s) {
   return s.replace(/[ \t\r\f\v]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 }
 
-const CVE_RE = /\bCVE[\s\-‐-—_]?(\d{4})[\s\-‐-—_](\d{4,7})\b/gi;
-function extractCves(text) {
-  const out = new Set();
-  for (const m of (text || '').matchAll(CVE_RE)) out.add(`CVE-${m[1]}-${m[2]}`);
-  return [...out];
-}
-
-const GTLDS = new Set(`com net org info biz io co me tv cc ws xyz top site online club shop store live app dev cloud space fun icu buzz work tech pro
-vip lol cyou rest bar link click host website press life world today email digital network services solutions agency group center zone one blog news
-media page win bid stream download review monster sbs cfd quest skin hair beauty mom autos boats homes asia mobi name tel jobs travel edu gov mil onion su`.split(/\s+/));
-const FILE_TLDS = new Set('exe dll zip rar ps1 js vbs bat lnk iso msi doc docx xls xlsx pdf txt log py sh jar png jpg gif aspx php jsp html htm json xml dat tmp bin sys cfg ini hta one cmd'.split(' '));
-const BENIGN = new Set(['github.com', 'microsoft.com', 'google.com', 'virustotal.com', 'twitter.com', 'x.com', 'mitre.org', 'nist.gov', 'cisa.gov',
-  'example.com', 'linkedin.com', 'youtube.com', 'medium.com', 'apple.com', 'amazonaws.com', 'cloudflare.com', 'windows.net', 'office.com', 'live.com']);
-const EMPTY_HASHES = new Set(['e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'da39a3ee5e6b4b0d3255bfef95601890afd80709', 'd41d8cd98f00b204e9800998ecf8427e']);
-const validTld = t => GTLDS.has(t) || (t.length === 2 && /^[a-z]+$/.test(t));
-const refang = s => s.replace(/hxxp/gi, 'http').replace(/\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)/gi, '.').replace(/\[:\]/g, ':').replace(/\[:\/\/\]/g, '://');
-function publicIPv4(ip) {
-  const p = ip.split('.').map(Number);
-  if (p.length !== 4 || p.some(n => !(n >= 0 && n <= 255))) return false;
-  const [a, b] = p;
-  return !(a === 10 || a === 127 || a === 0 || a >= 224 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127));
-}
-/** IOCs: network indicators only from defanged tokens (authors defang real IOCs → very low false positives); hashes anywhere. */
-function extractIocs(text, sourceHost = '') {
-  text = text || '';
-  const res = { ips: new Set(), domains: new Set(), urls: new Set(), sha256: new Set(), sha1: new Set(), md5: new Set() };
-  const srcBase = sourceHost.split('.').slice(-2).join('.');
-  const toks = text.match(/[^\s<>"']*(?:\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|hxxps?|\[:\]|\[:\/\/\])[^\s<>"']*/gi) || [];
-  for (const tok of toks) {
-    let t = refang(tok).replace(/^[.,;:()[\]{}]+|[.,;:()[\]{}]+$/g, '');
-    const urls = t.match(/\bhttps?:\/\/[^\s"'<>\])]+/gi) || [];
-    urls.forEach(u => res.urls.add(u.replace(/[.,;]+$/, '')));
-    (t.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) || []).forEach(ip => publicIPv4(ip) && res.ips.add(ip));
-    if (t.includes('@') && !urls.length) continue; // defanged e-mail = usually the author's contact
-    for (const d0 of t.match(/\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b/gi) || []) {
-      const d = d0.toLowerCase(), tld = d.split('.').pop(), base = d.split('.').slice(-2).join('.');
-      if (/^[\d.]+$/.test(d) || FILE_TLDS.has(tld) || !validTld(tld) || BENIGN.has(base) || base === srcBase) continue;
-      res.domains.add(d);
-    }
-  }
-  for (const [k, n] of [['sha256', 64], ['sha1', 40], ['md5', 32]]) {
-    for (const h of text.match(new RegExp(`(?<![0-9a-fA-F])[0-9a-fA-F]{${n}}(?![0-9a-fA-F])`, 'g')) || []) {
-      const v = h.toLowerCase();
-      if (!EMPTY_HASHES.has(v) && /[a-f]/.test(v) && /\d/.test(v)) res[k].add(v);
-    }
-  }
-  const out = {};
-  for (const [k, v] of Object.entries(res)) if (v.size) out[k] = [...v].slice(0, 300);
-  return out;
-}
-const iocCount = i => Object.values(i || {}).reduce((a, v) => a + v.length, 0);
 
 // ───────────────────────────── feed parsing
 function tag(block, name) {
@@ -157,20 +121,64 @@ function tag(block, name) {
 }
 function parseDate(s) { const t = Date.parse(s || ''); return Number.isFinite(t) ? t : Date.now(); }
 const hashId = s => require('crypto').createHash('sha1').update(s).digest('hex').slice(0, 16);
+/** Without "The post … appeared first on …", and with "…" where the source cut its own text. */
+const tidySummary = s => s.replace(/\s*The post .{3,320}?(?:appeared first on|first appeared on) .{2,80}$/s, '').replace(/\s*(?:\[?(?:…|\.{3})\]?|Read more|Continue reading)\s*$/i, '…').replace(/([.!?])…$/, '$1').replace(/([\p{L}\p{N},;:–-])$/u, (m, c) => (/[,;:–-]/.test(c) ? '…' : `${c}…`));
 function mkItem(source, type, title, link, pub, summary, body) {
   const t = htmlToText(title) || '(untitled)';
-  const s = htmlToText(summary);
-  return { id: hashId(link || t), source, type, title: t.slice(0, 300), link: (link || '').trim(), published: parseDate(pub),
-    summary: s.slice(0, 700), body: htmlToText(body || '').slice(0, 40000) };
+  const s = tidySummary(htmlToText(summary));
+  return { id: hashId(link || t), source, type, title: clip(t, 300), link: (link || '').trim(), published: parseDate(pub),
+    summary: clip(s, 700), body: htmlToText(body || '').slice(0, 40000) };
 }
+/** Cut at the end of a word. */
+const clip = (s, n) => (s.length <= n ? s : s.slice(0, n + 1).replace(/[\s,;:–-]+\S*$/, '') + '…');
+/** A post has no title: use its first line, without emojis, hashtags and links. */
+function postText(html) {
+  if (/&lt;(?:p|br|div|span|a|strong)\b/i.test(html)) html = decodeEnt(html);
+  return htmlToText(html.replace(/<\/?span[^>]*>/gi, '')) // a long link is split over several <span>s: joined again, or "CVE-2026-1558" + "18" would look like another CVE
+    .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D]/gu, '').replace(/[ \t]+/g, ' ').replace(/^ | $/gm, '').trim();
+}
+function postTitle(text) {
+  const lines = text.split('\n').map(l => l.replace(/https?:\/\/\S+/g, '').replace(/(?:\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trim()).filter(Boolean);
+  let t = lines[0] || ''; if (t.length < 30 && lines[1]) t = `${t.replace(/[:.]$/, '')}: ${lines[1]}`;
+  return clip(t, 140);
+}
+
+// ───────────────────────────── what does not belong in a threat feed
+const PROMO_RE = /^\s*[\[(](?:virtual (?:event|summit)|webinar|sponsored|white ?paper|podcast|on[- ]demand)[^\])]*[\])]|\bwebinars?\b|^sponsored\b|\bstormcast\b|\bregister (?:now|today)\b/i;
+const SEC_RE = /\bCVE-\d{4}-\d+|\bvulnerabilit|\bexploit|\b(?:zero|0)[- ]?days?\b|\bransomware\b|\bmalware\b|\bbreach(?:ed|es)?\b|\bhack(?:ed|ers?|ing)\b|\bbackdoor|\bphish|\bbotnet|\bspyware\b|\bstealer|\btrojan|\bRCE\b|remote code execution|supply[- ]chain attack|\bmalicious\b|\bcompromised\b|\bsecurity (?:flaw|hole|bug|incident|update|advisory)/i;
+const EN_WORDS = /\b(?:the|of|to|in|on|and|for|with|from|after|by|is|are|at|as|has|was|that|over|its|how|via|into|against|been)\b/gi;
+const OTHER_WORDS = /(?<![\p{L}\p{N}])(?:und|der|das|auf|nach|vom|von|zum|zur|zu|mit|für|ist|nicht|una|della|delle|il|gli|che|di|des|les|une|dans|est|du|sur|avec|pour|de|la|le|el|con|para|por|en|cyberan?griff\w*|cyberattacke\w*|faille|activement|subito|aggiorna)(?![\p{L}\p{N}])/giu;
+const isEnglish = t => (t.match(OTHER_WORDS) || []).length <= (t.match(EN_WORDS) || []).length;
+/** Keeps reports about cyber attacks and flaws; drops adverts, automated posts, other languages and repeats of the same story. */
+function tidy(items, feed) {
+  const seen = new Set();
+  const once = k => (seen.has(k) ? false : (seen.add(k), true));
+  return items.filter(i => {
+    const text = `${i.title} ${i.summary}`;
+    if (feed.type === 'structured') return true;
+    if (PROMO_RE.test(i.title) || (feed.only && !feed.only.test(text)) || (feed.not && feed.not.test(text))) return false;
+    if (feed.kind === 'hn') return SEC_RE.test(i.title) && !/^(?:show|ask|launch) hn\b/i.test(i.title);
+    if (feed.mixed && !isEnglish(i.title)) return false;
+    if (feed.type === 'social') {
+      if (/^EUVD-\d/.test(i.title) || /affects multiple systems|bug bounty disclosure|^SIGINT \/\/|\bweekly trend\b/i.test(text) || !SEC_RE.test(text) || !isEnglish(text)) return false;
+      const cves = extractCves(text).sort().join(); return once(cves || i.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').slice(0, 60));
+    }
+    const inc = (i.summary.match(/incidentdatabase\.ai\/cite\/(\d+)/) || [])[1]; // several reports about one incident: the newest is enough
+    if (feed.mixed) i.summary = i.summary.replace(/\s*\((?:https?:\/\/incidentdatabase\.ai\/cite\/|report_number)[^)]*\)\s*$/, '');
+    if (inc) return once(inc);
+    return true;
+  });
+}
+
 function parseRss(xml, feed) {
   const items = [];
   for (const b of xml.match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) || []) {
     let link = tag(b, 'link');
     if (!link || link.startsWith('<')) { const m = b.match(/<link[^>]*rel="alternate"[^>]*href="([^"]+)"/i) || b.match(/<link[^>]*href="([^"]+)"/i); link = m ? m[1] : tag(b, 'guid'); }
     let title = tag(b, 'title');
-    const summary = tag(b, 'description') || tag(b, 'summary');
-    if (!title && summary) title = htmlToText(summary).slice(0, 140); // Mastodon posts have no title
+    let summary = tag(b, 'description') || tag(b, 'summary');
+    if (feed.type === 'social') { summary = postText(summary); title = postTitle(title || summary); }
+    if (!title && summary) title = clip(htmlToText(summary), 140);
     items.push(mkItem(feed.name, feed.type, title, decodeEnt(link), tag(b, 'pubDate') || tag(b, 'published') || tag(b, 'updated') || tag(b, 'dc:date'),
       summary, tag(b, 'content:encoded') || tag(b, 'content')));
   }
@@ -179,8 +187,8 @@ function parseRss(xml, feed) {
 
 async function fetchFeed(feed, ctx) {
   if (feed.kind === 'hn') {
-    const since = Math.floor(Date.now() / 1000) - 48 * 3600;
-    const res = await Promise.all(feed.queries.map(q => get(`https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=40&query=${encodeURIComponent(q)}&numericFilters=created_at_i>${since}`, { json: true }).catch(() => ({ hits: [] }))));
+    const since = Math.floor(Date.now() / 36e5) * 3600 - 48 * 3600; // whole hours, so the address stays the same and the copy can be reused
+    const res = await Promise.all(feed.queries.map(q => getPage(`https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=40&typoTolerance=false&restrictSearchableAttributes=title&query=${encodeURIComponent(q)}&numericFilters=created_at_i>${since}`, { fresh: 180e3, timeout: 4000, stale: true }).then(JSON.parse).catch(() => ({ hits: [] }))));
     const seen = new Set(), out = [];
     for (const h of res.flatMap(r => r.hits || [])) {
       if (seen.has(h.objectID)) continue; seen.add(h.objectID);
@@ -192,11 +200,11 @@ async function fetchFeed(feed, ctx) {
     return out;
   }
   if (feed.kind === 'kev') {
-    const d = await get(feed.url, { json: true, timeout: 12000 });
+    const d = JSON.parse(await getPage(feed.url, { timeout: 12000, fresh: 300e3 }));
     const cutoff = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10);
     const out = [];
     for (const v of d.vulnerabilities || []) {
-      ctx.kev.set(v.cveID, v);
+      ctx.kev.set(v.cveID, v); kevLast = ctx.kev;
       if ((v.dateAdded || '') >= cutoff) {
         const it = mkItem(feed.name, feed.type, `KEV added: ${v.cveID} ${v.vendorProject} ${v.product} – ${v.vulnerabilityName}`,
           `https://nvd.nist.gov/vuln/detail/${v.cveID}`, v.dateAdded + 'T00:00:00Z',
@@ -208,16 +216,16 @@ async function fetchFeed(feed, ctx) {
     return out;
   }
   if (feed.kind === 'nvd') {
-    const end = new Date(), start = new Date(Date.now() - 24 * 3600e3);
+    const end = new Date(Math.ceil(Date.now() / 6e5) * 6e5), start = new Date(end - 24 * 3600e3); // 10-minute steps: NVD limits keyless clients
     const f = d => d.toISOString().replace(/\.\d+Z$/, '.000Z');
     const hdr = process.env.NVD_API_KEY ? { apiKey: process.env.NVD_API_KEY } : {};
-    const d = await get(`${feed.url}?pubStartDate=${f(start)}&pubEndDate=${f(end)}&cvssV3Severity=CRITICAL&resultsPerPage=100`, { json: true, timeout: 12000, headers: hdr });
+    const d = JSON.parse(await getPage(`${feed.url}?pubStartDate=${f(start)}&pubEndDate=${f(end)}&cvssV3Severity=CRITICAL&resultsPerPage=100`, { timeout: 12000, headers: hdr, fresh: 600e3 }));
     return (d.vulnerabilities || []).map(({ cve: c }) => {
       const desc = ((c.descriptions || []).find(x => x.lang === 'en') || {}).value || '';
-      return mkItem(feed.name, feed.type, `${c.id} (CRITICAL) ${desc.slice(0, 150)}`, `https://nvd.nist.gov/vuln/detail/${c.id}`, c.published + 'Z', desc, '');
+      return mkItem(feed.name, feed.type, `${c.id} (CRITICAL) ${clip(desc, 150)}`, `https://nvd.nist.gov/vuln/detail/${c.id}`, c.published + 'Z', desc, '');
     });
   }
-  return parseRss(await get(feed.url), feed);
+  return parseRss(await getPage(feed.url, { fresh: 45e3 }), feed);
 }
 
 // ───────────────────────────── CVE enrichment
@@ -257,6 +265,33 @@ async function pocs(cve) {
   } catch { return []; }
 }
 
+/** Request paths a public exploit check uses: the most exact thing to look for in web logs. Placeholders are cut back to a whole word. */
+function templatePaths(yaml) {
+  const raw = [...String(yaml).matchAll(/\{\{(?:BaseURL|RootURL)\}\}([^\s"'`]*)/g), ...String(yaml).matchAll(/^\s*(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|PROPFIND|MOVE)\s+(\/\S*)\s+HTTP\//gm)].map(m => m[1]);
+  return H.cleanPaths(raw.map(p => (p.includes('{{') ? p.split('{{')[0].replace(/[A-Za-z0-9]+$/, '') : p))).slice(0, 12);
+}
+async function exploitPaths(cve) {
+  try {
+    const r = await fetch(`https://raw.githubusercontent.com/projectdiscovery/nuclei-templates/main/http/cves/${cve.split('-')[1]}/${cve}.yaml`, { signal: AbortSignal.timeout(6000) });
+    return r.ok ? templatePaths(await r.text()) : [];
+  } catch { return []; }
+}
+const cveCache = new Map(); let cveNew = 0; // cve → { at, rec, pocs, paths }; the API keeps a copy in Blob so a cold start is fast
+async function cveInfo(cve, maxAge = 6 * 36e5) {
+  const old = cveCache.get(cve);
+  if (old && Date.now() - old.at < maxAge) return old;
+  const [rec, p, paths] = await Promise.all([cveRecord(cve).catch(() => null), pocs(cve), exploitPaths(cve)]);
+  if (!rec) return old || { rec: null, pocs: p, paths };
+  const v = { at: Date.now(), rec, pocs: p, paths }; cveCache.set(cve, v); cveNew++;
+  return v;
+}
+const loadCveCache = o => { for (const [k, v] of Object.entries(o || {})) if (!cveCache.has(k) && v && v.rec) cveCache.set(k, v); };
+const exportCveCache = () => { cveNew = 0; return Object.fromEntries([...cveCache].filter(([, v]) => Date.now() - v.at < 14 * 864e5).sort((a, b) => b[1].at - a[1].at).slice(0, 1200)); };
+function applyInfo(c, i) {
+  if (i.rec) for (const [k, v] of Object.entries(i.rec)) if (v !== '' && v != null && (c[k] == null || c[k] === '' || k === 'cvss' || k === 'exploitation')) c[k] = v;
+  c.pocs = i.pocs || []; if (i.paths && i.paths.length) c.paths = i.paths;
+}
+
 function score(c) {
   const news = c.sources.filter(s => !NON_NEWS.has(s)).length;
   let s = 9 * Math.min(news, 8) + 2 * Math.min(c.mentions, 15);
@@ -273,401 +308,31 @@ function score(c) {
   return c;
 }
 
-// ───────────────────────────── attack-surface families → behaviour sections
+// ───────────────────────────── kind of product → which follow-up hunts make sense (hunts.js)
 const RX = {
-  edge: /fortinet|fortios|fortigate|fortiweb|fortimanager|fortiproxy|forticlient ems|ivanti|pulse|connect secure|citrix|netscaler|palo alto|pan-os|globalprotect|cisco asa|firepower|ios xe|sonicwall|sonicos|check point|f5|big-ip|juniper|junos|zyxel|watchguard|sophos firewall|barracuda|sma100/i,
-  web: /\biis\b|internet information services|asp\.net|\.net framework|sharepoint|exchange server|tomcat|apache|confluence|jira|jenkins|gitlab|teamcity|wordpress|drupal|php|struts|spring|weblogic|websphere|nginx|coldfusion|moveit|goanywhere|crushftp|cleo|sitecore|magento|veeam|vcenter|zimbra|roundcube|papercut|screenconnect|connectwise|solarwinds|manageengine|sap netweaver|telerik|next\.js|laravel|commvault|gladinet|centrestack/i,
-  office: /\b(office|word|excel|outlook|powerpoint|onenote|visio|acrobat|reader|winrar|7-zip)\b/i,
-  browser: /\b(chrome|chromium|v8|firefox|safari|webkit|edge)\b/i,
+  edge: /fortinet|fortios|fortigate|fortiweb|fortimanager|fortiproxy|forticlient ems|ivanti|pulse secure|connect secure|citrix|netscaler|palo alto|pan-os|globalprotect|cisco (?:asa|secure firewall)|firepower|ios xe|sonicwall|sonicos|check point|\bf5\b|big-ip|juniper|junos|zyxel|watchguard|sophos firewall|barracuda|sma ?100/i,
+  web: /\biis\b|internet information services|asp\.net|sharepoint|exchange server|tomcat|apache|confluence|\bjira\b|jenkins|gitlab|teamcity|wordpress|drupal|joomla|\bphp\b|struts|spring (?:boot|framework|cloud)|weblogic|websphere|nginx|coldfusion|moveit|goanywhere|crushftp|\bcleo\b|sitecore|magento|adobe commerce|veeam|vcenter|zimbra|roundcube|papercut|solarwinds|manageengine|netweaver|telerik|next\.js|laravel|commvault|gladinet|centrestack|oracle e-business|craft cms|react server|movable type|typo3|\bforgejo\b|\bgitea\b|\bgogs\b|servicenow|micollab|zabbix|grafana|nagios|kibana|metabase|nextcloud|owncloud|moodle|openfire|\bcacti\b|liferay|umbraco|dotnetnuke|sitefinity|kentico/i,
+  office: /\b(?:office|word|excel|outlook|powerpoint|onenote|visio|acrobat|reader|winrar|7-zip)\b/i,
+  browser: /\b(?:chrome|chromium|v8|firefox|safari|webkit)\b|microsoft edge/i,
   eop: /elevation of privilege|privilege escalation|local privilege|cwe-269|\bclfs\b|common log file|win32k|kernel streaming|afd\.sys|ancillary function|desktop window manager/i,
+  rmm: /screenconnect|connectwise|simplehelp|anydesk|teamviewer|n-able|n-central|kaseya|\batera\b|beyondtrust|bomgar|rustdesk|splashtop/i,
+  linux: /linux kernel|\bsudo\b|glibc|polkit|systemd|\besxi\b/i,
+  ai: /ollama|comfyui|langflow|flowise|open webui|gradio|mlflow|\bvllm\b|\bn8n\b|litellm|llama\.cpp/i,
 };
 const WEB_CWES = /CWE-(78|77|94|95|502|434|22|917|918|1336|89|306|288|287)\b/;
-function families(c, extraText = '') {
-  const t = `${c.vendor || ''} ${c.product || ''} ${c.description || ''} ${extraText}`;
+const CLIENT_SIDE = /\bapple\b|\bi(?:pad)?os\b|macos|android|samsung|qualcomm|mediatek|\bwindows\b|driver|firmware|kernel|router|camera/i;
+function families(c, titles = '') {
+  const own = `${c.vendor || ''} ${c.product || ''}`.trim(), t = own ? `${own} ${c.description || ''}` : `${c.description || ''} ${titles}`, name = own || t; // headlines only help while the product is unknown
   const f = new Set();
-  if (RX.edge.test(t)) f.add('edge');
-  if (RX.office.test(t) && /microsoft|adobe|rarlab|winrar|7-zip/i.test(t)) f.add('office');
-  if (RX.browser.test(t) && /google|mozilla|apple|microsoft edge|chrom|webkit/i.test(t)) f.add('browser');
-  if (/windows|microsoft/i.test(t) && RX.eop.test(`${t} ${c.cwe || ''}`)) f.add('eop');
-  if (RX.web.test(t) || (WEB_CWES.test(c.cwe || '') && f.size === 0)) f.add('web');
+  if (RX.edge.test(name)) f.add('edge');
+  if (RX.office.test(name) && /microsoft|adobe|rarlab|winrar|7-zip/i.test(t)) f.add('office');
+  if (RX.browser.test(name) && /google|mozilla|apple|edge|chrom|webkit/i.test(t)) f.add('browser');
+  if (/windows/i.test(t) && RX.eop.test(`${t} ${c.cwe || ''}`)) f.add('eop');
+  if (RX.rmm.test(name)) f.add('rmm');
+  if (RX.linux.test(name)) f.add('linux');
+  if (RX.ai.test(name)) f.add('ai');
+  if (RX.web.test(name) || (c.paths && c.paths.length && !f.has('edge') && !f.has('ai')) || (!f.size && WEB_CWES.test(c.cwe || '') && !CLIENT_SIDE.test(t) && /\bweb|http|server|plugin|portal|\bcms\b|\bapi\b|wordpress|application|panel|dashboard/i.test(t))) f.add('web');
   return [...f];
-}
-
-// ───────────────────────────── KQL builders (one combined query, Section column)
-const kq = s => JSON.stringify(String(s));
-const kl = a => `dynamic([${a.map(kq).join(', ')}])`;
-const HEAD = `// Columns: Section, Severity, Entity, IP, Events, FirstSeen, LastSeen, Detail. Hunting: lookback 7d. Analytics rule: set lookback = 1h, run every 1h.
-// union isfuzzy=true → tables a workspace doesn't have are skipped, so the same query runs in every client workspace.`;
-const TAIL = `| extend Detail = tostring(Detail), SevRank = case(Severity == "High", 1, Severity == "Medium", 2, 3)
-| project Section, Severity, Entity, IP, Events, FirstSeen, LastSeen, Detail, SevRank
-| sort by SevRank asc, Events desc
-| project-away SevRank`;
-
-const SEC = {
-  web: `(DeviceProcessEvents | where TimeGenerated > ago(lookback)
- | where InitiatingProcessFileName in~ ("w3wp.exe", "httpd.exe", "tomcat9.exe", "java.exe", "php-cgi.exe", "node.exe", "UMWorkerService.exe", "nginx.exe")
- | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "whoami.exe", "net.exe", "net1.exe", "nltest.exe", "certutil.exe", "bitsadmin.exe", "rundll32.exe", "regsvr32.exe", "mshta.exe", "csc.exe", "curl.exe", "systeminfo.exe", "tasklist.exe", "ipconfig.exe")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(ProcessCommandLine, 10) by Entity = DeviceName, Parent = InitiatingProcessFileName
- | extend Section = strcat("Web server spawning shell (", Parent, ")"), Severity = "High", IP = ""),
-(DeviceFileEvents | where TimeGenerated > ago(lookback)
- | where ActionType in ("FileCreated", "FileModified", "FileRenamed") and InitiatingProcessFileName in~ ("w3wp.exe", "java.exe", "php-cgi.exe", "node.exe", "UMWorkerService.exe", "tomcat9.exe")
- | where FileName matches regex @"(?i)\\.(aspx|ashx|asmx|asp|cshtml|jsp|jspx|php|config)$"
- | where FolderPath has_any (@"\\inetpub\\", @"\\wwwroot\\", @"\\webapps\\", @"\\FrontEnd\\HttpProxy\\", @"\\TEMPLATE\\LAYOUTS\\")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(FolderPath), 10) by Entity = DeviceName
- | extend Section = "Web shell / config written by web server", Severity = "High", IP = "")`,
-  edge: `(CommonSecurityLog | where TimeGenerated > ago(lookback)
- | where DeviceVendor has "Fortinet"
- | where Activity has_any ("admin login", "Admin login", "login successful", "Configuration changed", "config change", "Add a new user", "Object attribute configured", "CLI command")
- | where isnotempty(SourceIP) and not(ipv4_is_private(SourceIP))
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Activity, " | ", DeviceAction), 10) by Entity = DeviceName, IP = SourceIP
- | extend Section = "FortiGate admin access / config change from public IP", Severity = "High")`,
-  office: `(DeviceProcessEvents | where TimeGenerated > ago(lookback)
- | where InitiatingProcessFileName in~ ("winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe", "AcroRd32.exe", "Acrobat.exe", "WinRAR.exe", "7zFM.exe")
- | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "mshta.exe", "wscript.exe", "cscript.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "msiexec.exe", "curl.exe", "hh.exe")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(ProcessCommandLine, 10) by Entity = DeviceName, Parent = InitiatingProcessFileName
- | extend Section = strcat("Document app spawning LOLBin (", Parent, ")"), Severity = "High", IP = "")`,
-  browser: `(DeviceProcessEvents | where TimeGenerated > ago(lookback)
- | where InitiatingProcessFileName in~ ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe")
- | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "mshta.exe", "wscript.exe", "cscript.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "whoami.exe")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(ProcessCommandLine, 10) by Entity = DeviceName, Parent = InitiatingProcessFileName
- | extend Section = strcat("Browser spawning shell (", Parent, ")"), Severity = "High", IP = "")`,
-  eop: `(DeviceProcessEvents | where TimeGenerated > ago(lookback)
- | where ProcessIntegrityLevel =~ "System" and InitiatingProcessIntegrityLevel in~ ("Medium", "Low", "Untrusted")
- | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "rundll32.exe", "whoami.exe", "net.exe", "reg.exe")
- | where InitiatingProcessFileName !in~ ("services.exe", "svchost.exe", "msiexec.exe", "TrustedInstaller.exe", "consent.exe", "wininit.exe")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " -> ", ProcessCommandLine), 10) by Entity = DeviceName
- | extend Section = "Medium-integrity process spawned SYSTEM shell (EoP)", Severity = "High", IP = "")`,
-};
-
-function cveKql(c, fams) {
-  const prod = `${c.vendor || ''} ${c.product || ''}`.trim();
-  const legs = [
-    `(CommonSecurityLog | where TimeGenerated > ago(lookback)
- | where AdditionalExtensions has cve or Activity has cve or Message has cve
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Activity, " | ", DeviceAction, " -> ", DestinationIP, ":", DestinationPort), 10) by Entity = DeviceName, IP = SourceIP
- | extend Section = "Firewall / IPS log naming the CVE (CommonSecurityLog)", Severity = iff(tostring(Detail) has_any ("accept", "pass", "allow"), "High", "Medium"))`,
-    `(SecurityAlert | where TimeGenerated > ago(lookback)
- | where AlertName has cve or Description has cve or ExtendedProperties has cve or Entities has cve
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ProductName, ": ", AlertName), 10) by Entity = CompromisedEntity
- | extend Section = "Security alert naming the CVE", Severity = "High", IP = "")`,
-    `(Syslog | where TimeGenerated > ago(lookback)
- | where SyslogMessage has cve
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(substring(SyslogMessage, 0, 200), 10) by Entity = Computer, IP = HostIP
- | extend Section = "Syslog (IDS / appliance) naming the CVE", Severity = "High")`,
-    `(CloudflareV2_CL | where TimeGenerated > ago(lookback)
- | extend Rule = strcat(tostring(column_ifexists("SecurityRuleDescription", "")), " ", tostring(column_ifexists("WAFRuleMessage", "")))
- | where Rule has cve
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ClientRequestMethod, " ", ClientRequestHost, ClientRequestPath, " ", WAFAction, " ", EdgeResponseStatus), 10) by Entity = ClientRequestHost, IP = ClientIP
- | extend Section = "Cloudflare WAF rule for the CVE", Severity = iff(tostring(Detail) has_any (" 200", " 30"), "High", "Medium"))`,
-    `(AzureDiagnostics | where TimeGenerated > ago(lookback)
- | where Category in ("ApplicationGatewayFirewallLog", "FrontDoorWebApplicationFirewallLog")
- | extend Msg = strcat(tostring(column_ifexists("Message", "")), " ", tostring(column_ifexists("details_message_s", "")))
- | where Msg has cve
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(substring(Msg, 0, 200), 10) by Entity = Resource, IP = tostring(column_ifexists("clientIp_s", ""))
- | extend Section = "Azure WAF rule for the CVE", Severity = "Medium")`,
-    `(DeviceTvmSoftwareVulnerabilities | where CveId == cve
- | summarize Events = count(), Detail = make_set(strcat(SoftwareVendor, " ", SoftwareName, " ", SoftwareVersion), 10) by Entity = DeviceName
- | extend Section = "Vulnerable device (Defender TVM – runs in Defender portal)", Severity = "Medium", IP = "")`,
-    `(DeviceEvents | where TimeGenerated > ago(lookback)
- | where AdditionalFields has cve
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(ActionType, 10) by Entity = DeviceName, IP = RemoteIP
- | extend Section = "Defender event referencing the CVE", Severity = "High")`,
-  ];
-  for (const f of fams) if (SEC[f]) legs.push(SEC[f]);
-  return `// ${c.cve} – ${prod || 'see description'} | CVSS ${c.cvss ?? 'n/a'} | KEV ${c.kev ? 'YES' : 'no'} | EPSS ${c.epss != null ? (c.epss * 100).toFixed(1) + '%' : 'n/a'}
-// Sections: CVE named in FortiGate/Defender logs, vulnerable devices${fams.length ? ', behaviour: ' + fams.join(', ') : ''}
-${HEAD}
-let lookback = 7d;      // analytics rule: 1h
-let cve = ${kq(c.cve)};
-union isfuzzy=true
-${legs.join(',\n')}
-${TAIL}`;
-}
-
-function iocKql(iocs, label) {
-  const ips = iocs.ips || [], doms = [...new Set([...(iocs.domains || []), ...(iocs.urls || []).map(u => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } }).filter(Boolean)])];
-  const hashes = [...(iocs.sha256 || []), ...(iocs.sha1 || []), ...(iocs.md5 || [])];
-  const uas = (iocs.userAgents || []).map(String).filter(Boolean);
-  if (!ips.length && !doms.length && !hashes.length && !uas.length) return '';
-  const legs = [];
-  if (uas.length) legs.push(
-    `(SigninLogs | where TimeGenerated > ago(lookback) | where UserAgent has_any (iocUAs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(AppDisplayName, " | result ", ResultType, " | ", UserAgent), 10) by Entity = UserPrincipalName, IP = IPAddress
- | extend Section = "Entra sign-in with attack user agent", Severity = iff(tostring(Detail) has "result 0", "High", "Medium"))`,
-    `(AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(lookback) | where UserAgent has_any (iocUAs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(AppDisplayName, " | result ", ResultType, " | ", UserAgent), 10) by Entity = UserPrincipalName, IP = IPAddress
- | extend Section = "Entra non-interactive sign-in with attack user agent", Severity = iff(tostring(Detail) has "result 0", "High", "Medium"))`,
-    `(W3CIISLog | where TimeGenerated > ago(lookback) | where csUserAgent has_any (iocUAs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(csMethod, " ", csUriStem, " ", scStatus, " | ", csUserAgent), 10) by Entity = Computer, IP = cIP
- | extend Section = "IIS request with attack user agent", Severity = iff(tostring(Detail) has_any (" 200 ", " 302 "), "High", "Medium"))`,
-    `(CloudflareV2_CL | where TimeGenerated > ago(lookback) | where ClientRequestUserAgent has_any (iocUAs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ClientRequestMethod, " ", ClientRequestHost, ClientRequestPath, " ", EdgeResponseStatus, " | ", ClientRequestUserAgent), 10) by Entity = ClientRequestHost, IP = ClientIP
- | extend Section = "Cloudflare request with attack user agent", Severity = iff(tostring(Detail) has_any (" 200 ", " 302 "), "High", "Medium"))`,
-    `(CloudAppEvents | where TimeGenerated > ago(lookback) | where UserAgent has_any (iocUAs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Application, " | ", ActionType, " | ", UserAgent), 10) by Entity = AccountDisplayName, IP = IPAddress
- | extend Section = "Cloud app activity with attack user agent", Severity = "High")`,
-    `(DeviceFileEvents | where TimeGenerated > ago(lookback) | where FileName has_any (iocUAs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(FolderPath, 10) by Entity = DeviceName
- | extend Section = "File named with attack marker", Severity = "Medium", IP = "")`);
-  if (ips.length) legs.push(
-    `(CommonSecurityLog | where TimeGenerated > ago(lookback) | where SourceIP in (iocIPs) or DestinationIP in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SourceIP, " -> ", DestinationIP, ":", DestinationPort, " ", DeviceAction), 10) by Entity = DeviceName, IP = iff(DestinationIP in (iocIPs), DestinationIP, SourceIP)
- | extend Section = "Firewall traffic with IOC IP (CommonSecurityLog)", Severity = iff(tostring(Detail) has_any ("accept", "close", "pass", "allow", "timeout"), "High", "Medium"))`,
-    `(SecurityEvent | where TimeGenerated > ago(lookback) | where EventID in (4624, 4625, 4648, 4771, 4776) and IpAddress in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(EventID, " ", Account, " type ", LogonType), 10) by Entity = Computer, IP = IpAddress
- | extend Section = "Windows logon from IOC IP", Severity = iff(tostring(Detail) has "4624", "High", "Medium"))`,
-    `(AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(lookback) | where IPAddress in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(AppDisplayName, " | result ", ResultType), 10) by Entity = UserPrincipalName, IP = IPAddress
- | extend Section = "Entra non-interactive sign-in from IOC IP", Severity = iff(tostring(Detail) has "result 0", "High", "Medium"))`,
-    `(OfficeActivity | where TimeGenerated > ago(lookback)
- | extend CIP = tostring(split(trim_start(@"\\[", ClientIP), "]")[0]) | extend CIP = iff(CIP matches regex @"^\\d+\\.\\d+\\.\\d+\\.\\d+:\\d+$", tostring(split(CIP, ":")[0]), CIP)
- | where CIP in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(OfficeWorkload, " | ", Operation), 10) by Entity = UserId, IP = CIP
- | extend Section = "Microsoft 365 activity from IOC IP", Severity = "High")`,
-    `(AzureActivity | where TimeGenerated > ago(lookback) | where CallerIpAddress in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(OperationNameValue, 10) by Entity = Caller, IP = CallerIpAddress
- | extend Section = "Azure control-plane action from IOC IP", Severity = "High")`,
-    `(CloudflareV2_CL | where TimeGenerated > ago(lookback) | where ClientIP in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ClientRequestMethod, " ", ClientRequestHost, ClientRequestPath, " ", EdgeResponseStatus, " ", WAFAction), 10) by Entity = ClientRequestHost, IP = ClientIP
- | extend Section = "Cloudflare request from IOC IP", Severity = iff(tostring(Detail) has_any (" 200 ", " 302 "), "High", "Medium"))`,
-    `(EmailEvents | where TimeGenerated > ago(lookback) | where SenderIPv4 in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SenderFromAddress, " -> ", RecipientEmailAddress, " | ", Subject, " | ", DeliveryAction), 10) by Entity = SenderFromDomain, IP = SenderIPv4
- | extend Section = "Email sent from IOC IP", Severity = iff(tostring(Detail) has "Delivered", "High", "Medium"))`,
-    `(Syslog | where TimeGenerated > ago(lookback) | where SyslogMessage has_any (iocIPs)
- | extend IP = extract(@"(\\d{1,3}(?:\\.\\d{1,3}){3})", 1, SyslogMessage)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(substring(SyslogMessage, 0, 200), 10) by Entity = Computer, IP
- | extend Section = "Syslog line containing IOC IP", Severity = "Medium")`,
-    `(DeviceNetworkEvents | where TimeGenerated > ago(lookback) | where RemoteIP in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " ", ActionType, " :", RemotePort), 10) by Entity = DeviceName, IP = RemoteIP
- | extend Section = "Endpoint connection to IOC IP", Severity = "High")`,
-    `(W3CIISLog | where TimeGenerated > ago(lookback) | where cIP in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(csMethod, " ", csUriStem, " ", scStatus), 10) by Entity = Computer, IP = cIP
- | extend Section = "IIS request from IOC IP", Severity = iff(tostring(Detail) has_any (" 200", " 302"), "High", "Medium"))`,
-    `(SigninLogs | where TimeGenerated > ago(lookback) | where IPAddress in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(AppDisplayName, " | result ", ResultType), 10) by Entity = UserPrincipalName, IP = IPAddress
- | extend Section = "Entra sign-in from IOC IP", Severity = iff(tostring(Detail) has "result 0", "High", "Medium"))`,
-    `(CloudAppEvents | where TimeGenerated > ago(lookback) | where IPAddress in (iocIPs)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Application, " | ", ActionType), 10) by Entity = AccountDisplayName, IP = IPAddress
- | extend Section = "Cloud app activity from IOC IP", Severity = "High")`);
-  if (doms.length) legs.push(
-    `(DeviceNetworkEvents | where TimeGenerated > ago(lookback) | where isnotempty(RemoteUrl) and RemoteUrl has_any (iocDomains)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " -> ", RemoteUrl), 10) by Entity = DeviceName, IP = RemoteIP
- | extend Section = "Endpoint contacted IOC domain", Severity = "High")`,
-    `(DeviceEvents | where TimeGenerated > ago(lookback) | where ActionType == "DnsQueryResponse" and AdditionalFields has_any (iocDomains)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(tostring(parse_json(AdditionalFields).DnsQueryString), 10) by Entity = DeviceName
- | extend Section = "DNS lookup of IOC domain", Severity = "High", IP = "")`,
-    `(CommonSecurityLog | where TimeGenerated > ago(lookback) | where isnotempty(RequestURL) and RequestURL has_any (iocDomains)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(RequestURL, " ", DeviceAction), 10) by Entity = DeviceName, IP = SourceIP
- | extend Section = "Web filter hit on IOC domain (CommonSecurityLog)", Severity = "High")`,
-    `(DnsEvents | where TimeGenerated > ago(lookback) | where Name has_any (iocDomains)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Name, " -> ", IPAddresses), 10) by Entity = Computer, IP = ClientIP
- | extend Section = "DNS server log: lookup of IOC domain", Severity = "High")`,
-    `(EmailEvents | where TimeGenerated > ago(lookback) | where SenderFromDomain in~ (iocDomains) or SenderMailFromDomain in~ (iocDomains)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SenderFromAddress, " -> ", RecipientEmailAddress, " | ", Subject, " | ", DeliveryAction), 10) by Entity = SenderFromDomain, IP = SenderIPv4
- | extend Section = "Email from IOC domain", Severity = iff(tostring(Detail) has "Delivered", "High", "Medium"))`,
-    `(EmailUrlInfo | where TimeGenerated > ago(lookback) | where UrlDomain in~ (iocDomains)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(Url, 10) by Entity = UrlDomain
- | extend Section = "Email containing IOC URL", Severity = "High", IP = "")`,
-    `(CloudflareV2_CL | where TimeGenerated > ago(lookback) | where ClientRequestReferer has_any (iocDomains)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ClientRequestReferer, " -> ", ClientRequestHost, ClientRequestPath), 10) by Entity = ClientRequestHost, IP = ClientIP
- | extend Section = "Cloudflare request referred by IOC domain", Severity = "Medium")`);
-  if (hashes.length) legs.push(
-    `(DeviceFileEvents | where TimeGenerated > ago(lookback) | where SHA256 in~ (iocHashes) or SHA1 in~ (iocHashes) or MD5 in~ (iocHashes)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(FolderPath, " (", ActionType, ")"), 10) by Entity = DeviceName
- | extend Section = "IOC file hash on disk", Severity = "High", IP = "")`,
-    `(DeviceProcessEvents | where TimeGenerated > ago(lookback) | where SHA256 in~ (iocHashes) or SHA1 in~ (iocHashes) or MD5 in~ (iocHashes)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(ProcessCommandLine, 10) by Entity = DeviceName
- | extend Section = "IOC hash executed", Severity = "High", IP = "")`);
-  legs.push(`(ThreatIntelIndicators | where TimeGenerated > ago(30d)
- | summarize arg_max(TimeGenerated, *) by Id
- | where IsActive == true and Revoked == false and IsDeleted == false
- | extend V = tolower(trim(" ", ObservableValue))
- | where V in (iocAll)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ObservableKey, " conf ", Confidence, " ", tostring(Data.name)), 5) by Entity = V
- | extend Section = "Already in your TI table (context only)", Severity = "Informational", IP = "")`);
-  return `// IOC hunt – ${label}
-// ${ips.length} IPs, ${doms.length} domains, ${hashes.length} hashes${uas.length ? `, ${uas.length} user-agent / file-name markers` : ''}
-${HEAD}
-let lookback = 7d;      // analytics rule: 1h
-${uas.length ? `let iocUAs = ${kl(uas)};\n` : ''}let iocIPs = ${kl(ips)};
-let iocDomains = ${kl(doms)};
-let iocHashes = ${kl(hashes)};
-let iocAll = array_concat(iocIPs, iocDomains, iocHashes);
-union isfuzzy=true
-${legs.join(',\n')}
-${TAIL}`;
-}
-
-/** One query to hunt everything currently trending: every IOC in the feed + every P1/P2 CVE named in FortiGate/Defender logs. */
-function huntAllKql(items, cves) {
-  const all = { ips: new Set(), domains: new Set(), urls: new Set(), sha256: new Set(), sha1: new Set(), md5: new Set() };
-  for (const it of items) for (const [k, v] of Object.entries(it.iocs || {})) v.forEach(x => all[k].add(x));
-  const iocs = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [...v].slice(0, 1500)]));
-  const hot = cves.filter(c => c.priority !== 'P3').map(c => c.cve).slice(0, 200);
-  const iocPart = iocKql(iocs, `all IOCs published in the feed (${items.filter(i => iocCount(i.iocs)).length} reports)`);
-  const cvePart = `(CommonSecurityLog | where TimeGenerated > ago(lookback)
- | where AdditionalExtensions has_any (hotCves) or Activity has_any (hotCves)
- | extend CVE = extract(@"(CVE-\\d{4}-\\d{4,7})", 1, strcat(Activity, " ", AdditionalExtensions))
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(CVE, " ", Activity, " | ", DeviceAction), 10) by Entity = DeviceName, IP = SourceIP
- | extend Section = "Firewall / IPS hit on a trending CVE", Severity = "High"),
-(SecurityAlert | where TimeGenerated > ago(lookback)
- | where AlertName has_any (hotCves) or Description has_any (hotCves) or ExtendedProperties has_any (hotCves)
- | extend CVE = extract(@"(CVE-\\d{4}-\\d{4,7})", 1, strcat(AlertName, " ", Description, " ", ExtendedProperties))
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(CVE, " ", ProductName, ": ", AlertName), 10) by Entity = CompromisedEntity
- | extend Section = "Security alert on a trending CVE", Severity = "High", IP = ""),
-(Syslog | where TimeGenerated > ago(lookback) | where SyslogMessage has_any (hotCves)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(substring(SyslogMessage, 0, 200), 10) by Entity = Computer, IP = HostIP
- | extend Section = "Syslog (IDS) on a trending CVE", Severity = "High"),
-(DeviceTvmSoftwareVulnerabilities | where CveId in (hotCves)
- | summarize Events = dcount(DeviceId), Detail = make_set(CveId, 20) by Entity = DeviceName
- | extend Section = "Device exposed to trending CVEs (Defender TVM)", Severity = "Medium", IP = "")`;
-  if (!iocPart) return `${HEAD}\nlet lookback = 7d;      // analytics rule: 1h\nlet hotCves = ${kl(hot)};\nunion isfuzzy=true\n${cvePart}\n${TAIL}`;
-  return iocPart
-    .replace('// IOC hunt –', '// HUNT EVERYTHING TRENDING –')
-    .replace('let iocAll', `let hotCves = ${kl(hot)};\nlet iocAll`)
-    .replace('union isfuzzy=true\n', `union isfuzzy=true\n${cvePart},\n`);
-}
-
-/** Daily report hunt: the report's advisory CVEs + IOCs from its Australian stories + top Cloudflare attacker IPs,
- *  plus attacks against the assets named in open ASM findings – one union, same columns as every other hunt. */
-function reportKql({ items = [], cves = [], ips = [], asm = [] } = {}) {
-  const cveList = [...new Set(cves.map(c => String(c).toUpperCase()).filter(c => /^CVE-\d{4}-\d{4,7}$/.test(c)))];
-  asm.forEach(f => (String(f.exposure || '') + ' ' + String(f.notes || '')).toUpperCase().replace(/CVE-\d{4}-\d{4,7}/g, c => { if (!cveList.includes(c)) cveList.push(c); return c; }));
-  const extraIps = [...new Set(ips.filter(ip => /^\d{1,3}(\.\d{1,3}){3}$/.test(ip)))];
-  const base = huntAllKql([...items, ...(extraIps.length ? [{ iocs: { ips: extraIps } }] : [])], cveList.slice(0, 200).map(cve => ({ cve, priority: 'P1' })))
-    .replace(/^\/\/ (HUNT EVERYTHING TRENDING|IOC hunt) – .*$/m, '// DAILY REPORT HUNT – advisories, Australian incidents, ASM-exposed assets, Cloudflare attackers');
-  const text = asm.map(f => String(f.asset || '')).join(' ')
-    .replace(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.)(\d{1,3})((?:\s*[\/,]\s*\.\d{1,3})+)/g, (m, pre, first, rest) => [pre + first, ...rest.match(/\d{1,3}/g).map(x => pre + x)].join(' ')); // 10.0.0.5 / .6 → 10.0.0.5 10.0.0.6
-  const asmIPs = [...new Set(text.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) || [])];
-  const asmHosts = [...new Set((text.toLowerCase().match(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/g) || []))];
-  const asmNames = [...new Set(text.match(/\b[A-Za-z]{2,}-[A-Za-z0-9-]*\d\b/g) || [])];
-  if (!asmIPs.length && !asmHosts.length && !asmNames.length) return base;
-  const legs = [
-    `(CommonSecurityLog | where TimeGenerated > ago(lookback)
- | where DestinationIP in (asmIPs) or DestinationHostName in~ (asmHosts) or RequestURL has_any (asmHosts)
- | where Activity has_any ("ips", "attack", "anomaly", "waf", "exploit", "intrusion") or DeviceEventCategory has_any ("ips", "anomaly", "waf") or AdditionalExtensions has "attack="
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Activity, " | ", DeviceAction, " -> ", DestinationIP, ":", DestinationPort), 10) by Entity = strcat(DeviceName, " -> ", DestinationIP), IP = SourceIP
- | extend Section = "ASM: IPS / WAF attack on an exposed asset (firewall)", Severity = iff(tostring(Detail) has_any ("accept", "pass", "allow", "detected", "monitor"), "High", "Medium"))`,
-    `(CloudflareV2_CL | where TimeGenerated > ago(lookback)
- | where tolower(ClientRequestHost) in (asmHosts)
- | extend Act = tolower(strcat(tostring(column_ifexists("SecurityAction", "")), " ", tostring(column_ifexists("WAFAction", "")), " ", tostring(column_ifexists("SecurityActions", ""))))
- | where Act has_any ("block", "challenge", "drop", "log")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ClientRequestMethod, " ", ClientRequestPath, " ", EdgeResponseStatus, " ", Act), 10) by Entity = ClientRequestHost, IP = ClientIP
- | extend Section = "ASM: Cloudflare security events on an exposed host", Severity = iff(tostring(Detail) has " log", "High", "Medium"))`,
-    `(W3CIISLog | where TimeGenerated > ago(lookback)
- | where Computer in~ (asmNames) or tolower(csHost) in (asmHosts) or sIP in (asmIPs)
- | where not(ipv4_is_private(cIP)) or cIP in (asmIPs)
- | extend U = tolower(strcat(csUriStem, "?", csUriQuery, " ", csUserAgent))
- | where U matches regex @"(\.\./|%2e%2e|union\s+select|<script|\$\{jndi|httpcontext\.current|cmd(\.exe)?\s*/c|powershell|/etc/passwd|win\.ini|[?&](cmd|exec|shell)=)"
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(csMethod, " ", csUriStem, " ", scStatus), 10) by Entity = Computer, IP = cIP
- | extend Section = "ASM: exploit payload against an exposed IIS asset", Severity = iff(tostring(Detail) has_any (" 200", " 302", " 500"), "High", "Medium"))`,
-    `(SecurityAlert | where TimeGenerated > ago(lookback)
- | where CompromisedEntity in~ (asmNames) or CompromisedEntity in~ (asmHosts) or Entities has_any (asmIPs) or Entities has_any (asmHosts) or Entities has_any (asmNames)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ProductName, ": ", AlertName, " (", AlertSeverity, ")"), 10) by Entity = CompromisedEntity
- | extend Section = "ASM: security alert on an exposed asset", Severity = "High", IP = "")`,
-    `(DeviceNetworkEvents | where TimeGenerated > ago(lookback)
- | where DeviceName in~ (asmNames) or LocalIP in (asmIPs)
- | where ActionType == "InboundConnectionAccepted" and RemoteIPType == "Public"
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " :", LocalPort, " from ", RemoteIP), 10) by Entity = DeviceName
- | extend Section = "ASM: exposed asset accepting internet connections (Defender)", Severity = "Medium", IP = "")`,
-  ];
-  return base.replace(/\nunion isfuzzy=true\n/, () => `\nlet asmIPs = ${kl(asmIPs)};\nlet asmHosts = ${kl(asmHosts)};\nlet asmNames = ${kl(asmNames)};\nunion isfuzzy=true\n${legs.join(',\n')},\n`);
-}
-
-// ───────────────────────────── AI-attack hunt (one combined query)
-/** AI-driven intrusion (ARTEX-style agentic frameworks), LLM-calling malware, AI-agent / MCP abuse, prompt injection against your apps,
- *  exposed AI services, AI-brand phishing and Microsoft AI-threat alerts – one union, same columns as every other hunt. */
-function aiKql() {
-  return `// AI ATTACK HUNT – agentic AI intrusion (FBI PSA I-120526-PSA / ARTEX), LLM-calling malware, AI-agent & MCP abuse,
-// prompt injection against your apps, exposed AI services, AI-brand phishing, Defender/Azure AI-threat alerts
-${HEAD}
-let lookback = 7d;      // analytics rule: 1h
-let llmApis = dynamic(["api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "api.deepseek.com", "openrouter.ai",
-    "api.mistral.ai", "api.groq.com", "api.together.xyz", "api-inference.huggingface.co", "router.huggingface.co", "api.x.ai", "api.cohere.ai",
-    "api.perplexity.ai", "api.fireworks.ai", "openai.azure.com", "cognitiveservices.azure.com"]);
-let lolbins = dynamic(["powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe",
-    "certutil.exe", "bitsadmin.exe", "msbuild.exe", "installutil.exe", "curl.exe", "wget.exe"]);
-let agentProcs = dynamic(["claude", "codex", "gemini", "cursor", "windsurf", "copilot", "ollama", "modelcontextprotocol", "mcp-server", "mcp_server",
-    "langchain", "autogen", "crewai", "openclaw", "aider", "cline"]);
-let agentUAs = dynamic(["artex", "security-scan", "authorized-pentest", "auth-pentest", "Playwright", "HeadlessChrome", "python-httpx",
-    "aiohttp", "Go-http-client", "langchain", "openai-python", "anthropic-python", "GPTBot", "ClaudeBot", "ChatGPT-User", "Claude-User",
-    "PerplexityBot", "OAI-SearchBot"]);
-let piRegex = @"(?i)(ignore|disregard|forget)(\\+|%20|\\s|_)+(all(\\+|%20|\\s|_)+)?(previous|prior|above)(\\+|%20|\\s|_)+(instructions|prompts?)|system(\\+|%20|\\s|_)+prompt|jailbreak|developer(\\+|%20|\\s|_)+mode|you(\\+|%20|\\s|_)+are(\\+|%20|\\s|_)+now(\\+|%20|\\s|_)+(DAN|an?(\\+|%20|\\s|_)+unrestricted)";
-let aiPorts = dynamic([11434, 7860, 8188, 8265, 6333, 19530, 1234, 5001, 8080]);
-union isfuzzy=true
-(DeviceNetworkEvents | where TimeGenerated > ago(lookback)
- | where RemoteUrl has_any (llmApis)
- | where InitiatingProcessFileName in~ (lolbins)
-     or InitiatingProcessFolderPath has_any (@"\\AppData\\Local\\Temp\\", @"\\Downloads\\", @"\\Users\\Public\\", @"\\ProgramData\\", @"\\Windows\\Temp\\", "/tmp/")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFolderPath, " -> ", RemoteUrl), 10) by Entity = DeviceName, IP = RemoteIP
- | extend Section = "LLM API called by a script / temp-folder binary (AI-powered malware, e.g. PromptLock, LameHug)", Severity = "High"),
-(DeviceProcessEvents | where TimeGenerated > ago(lookback)
- | where InitiatingProcessCommandLine has_any (agentProcs) or InitiatingProcessParentFileName has_any (agentProcs)
- | where FileName in~ (lolbins) or FileName in~ ("bash", "sh", "zsh", "nc", "ncat", "socat")
- | where ProcessCommandLine has_any ("-enc", "-EncodedCommand", "DownloadString", "DownloadFile", "IEX", "Invoke-Expression", "Invoke-WebRequest",
-     "FromBase64String", "| sh", "|sh", "| bash", "|bash", "base64 -d", "/dev/tcp/", "Add-MpPreference", "reg add", "schtasks", "net user", "vssadmin")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " -> ", ProcessCommandLine), 10) by Entity = DeviceName
- | extend Section = "AI agent / MCP server ran a suspicious command (prompt-injection-driven agent abuse)", Severity = "High", IP = ""),
-(DeviceFileEvents | where TimeGenerated > ago(lookback)
- | where FileName has "artex" or (InitiatingProcessCommandLine has_any (agentProcs) and FolderPath has_any (@"\\.ssh\\", @"\\.aws\\", @"\\.azure\\", @"\\.kube\\", "/.ssh/", "/.aws/") and ActionType in ("FileModified", "FileCreated"))
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " -> ", FolderPath), 10) by Entity = DeviceName
- | extend Section = "ARTEX file marker / AI agent touching credential stores", Severity = "High", IP = ""),
-(SigninLogs | where TimeGenerated > ago(lookback)
- | where UserAgent has_any (agentUAs)
- | summarize Events = count(), Users = dcount(UserPrincipalName), Ok = countif(ResultType == "0"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(UserPrincipalName, " | ", AppDisplayName, " | ", ResultType, " | ", UserAgent), 10) by IP = IPAddress
- | extend Entity = strcat(Users, " users"), Section = "Entra sign-ins from AI-agent / ARTEX user agent", Severity = case(tostring(Detail) has "artex" or Ok > 0, "High", "Medium")
- | project-away Users, Ok),
-(SigninLogs | where TimeGenerated > ago(lookback)
- | where ResultType in ("50126", "50053", "50055", "50057", "50076", "50079", "53003")
- | summarize Users = dcount(UserPrincipalName), Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(UserPrincipalName, " | ", UserAgent), 10) by IP = IPAddress, bin(TimeGenerated, 10m)
- | where Users >= 10
- | summarize Events = sum(Events), FirstSeen = min(FirstSeen), LastSeen = max(LastSeen), Detail = make_set(Detail, 10), MaxUsers = max(Users) by IP
- | extend Entity = strcat(MaxUsers, " users in 10 min"), Section = "Machine-speed password spray / credential validation (agentic AI pattern)", Severity = "High"
- | project-away MaxUsers),
-(AuditLogs | where TimeGenerated > ago(lookback)
- | where OperationName in ("Add user", "Add service principal", "Add application")
- | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(tostring(TargetResources[0].displayName), 10) by Entity = Actor, bin(TimeGenerated, 1m)
- | where Events >= 3
- | extend Section = "Accounts created within seconds (ARTEX fingerprint)", Severity = "High", IP = "" | project-away TimeGenerated),
-(W3CIISLog | where TimeGenerated > ago(lookback)
- | where csUserAgent has_any (agentUAs) or csUriQuery matches regex piRegex
-     or (csUriStem has_any ("/adfs/ls", "/adfs/services/trust", "/EWS/Exchange.asmx", "/autodiscover/autodiscover.xml", "/owa/auth.owa", "/api/", "/swagger", "/openapi") and scStatus in (401, 403))
- | summarize Events = count(), Paths = dcount(csUriStem), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(csMethod, " ", csUriStem, " ", scStatus, " | ", csUserAgent), 10) by Entity = Computer, IP = cIP
- | where Events >= 30 or tostring(Detail) has_any ("artex", "security-scan", "Playwright") or tostring(Detail) matches regex piRegex
- | extend Section = "Web app: AI-agent UA, prompt-injection string or rapid ADFS/EWS/API probing", Severity = case(tostring(Detail) has "artex", "High", tostring(Detail) matches regex piRegex, "High", "Medium")
- | project-away Paths),
-(CloudflareV2_CL | where TimeGenerated > ago(lookback)
- | where ClientRequestUserAgent has_any (agentUAs) or ClientRequestURI matches regex piRegex
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ClientRequestMethod, " ", ClientRequestHost, ClientRequestPath, " ", EdgeResponseStatus, " | ", ClientRequestUserAgent), 10) by Entity = ClientRequestHost, IP = ClientIP
- | extend Section = "Cloudflare: AI-agent UA or prompt-injection string", Severity = case(tostring(Detail) has "artex", "High", tostring(Detail) has_any ("GPTBot", "ClaudeBot", "PerplexityBot", "OAI-SearchBot", "ChatGPT-User", "Claude-User"), "Low", "Medium")),
-(CommonSecurityLog | where TimeGenerated > ago(lookback)
- | where DestinationPort in (aiPorts) and isnotempty(SourceIP) and not(ipv4_is_private(SourceIP)) and ipv4_is_private(DestinationIP)
- | where DeviceAction in~ ("accept", "close", "pass", "allow", "timeout", "server-rst", "client-rst")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SourceIP, " -> ", DestinationIP, ":", DestinationPort, " ", DeviceAction), 10) by Entity = DeviceName, IP = SourceIP
- | extend Section = "Internet reaching an AI service port (Ollama 11434, Gradio 7860, ComfyUI 8188, Ray 8265, Qdrant, Milvus)", Severity = iff(tostring(Detail) has_any (":11434", ":8265", ":8188"), "High", "Medium")),
-(CommonSecurityLog | where TimeGenerated > ago(lookback)
- | where RequestURL has_any (llmApis) and ipv4_is_private(SourceIP)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(RequestURL, " ", DeviceAction), 5) by Entity = DeviceName, IP = SourceIP
- | where Events > 50
- | extend Section = "Heavy LLM API use from an internal host (shadow AI / data exfiltration to AI)", Severity = "Low"),
-(EmailEvents | where TimeGenerated > ago(lookback)
- | where Subject has_any ("ChatGPT", "OpenAI", "Copilot", "Gemini", "Claude", "DeepSeek", "Grok", "Perplexity", "AI assistant")
- | where SenderFromDomain !in~ ("openai.com", "microsoft.com", "google.com", "anthropic.com", "email.openai.com", "mail.anthropic.com", "deepseek.com", "x.ai", "perplexity.ai")
- | where isnotempty(ThreatTypes) or DeliveryAction == "Delivered" and EmailDirection == "Inbound" and AuthenticationDetails has_any ("fail", "SPF=fail", "DMARC=fail")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SenderFromAddress, " -> ", RecipientEmailAddress, " | ", Subject, " | ", DeliveryAction, " ", ThreatTypes), 10) by Entity = SenderFromDomain, IP = SenderIPv4
- | extend Section = "Phishing using AI brands (ChatGPT / Copilot / Claude / Gemini lures)", Severity = iff(tostring(Detail) has "Delivered", "High", "Medium")),
-(CloudAppEvents | where TimeGenerated > ago(lookback)
- | where ActionType has_any ("CopilotInteraction", "AIAppInteraction") or Application has_any ("Copilot", "ChatGPT", "OpenAI", "Claude", "Gemini", "DeepSeek")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Application, " | ", ActionType), 10) by Entity = AccountDisplayName, IP = IPAddress
- | where Events > 300 or tostring(Detail) has "DeepSeek"
- | extend Section = "AI app use spike / unsanctioned AI app (Defender for Cloud Apps)", Severity = iff(tostring(Detail) has "DeepSeek", "Medium", "Low")),
-(SecurityAlert | where TimeGenerated > ago(lookback)
- | where AlertName has_any ("Jailbreak", "prompt injection", "LLM", "Copilot", "ARTEX", "AI model", "AI application", "Azure OpenAI", "AI agent", "wallet abuse", "Credential theft attempt on an AI")
-     or ProductName has "AI" or AlertType startswith "AI."
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ProductName, ": ", AlertName), 10) by Entity = CompromisedEntity
- | extend Section = "Defender / Defender for Cloud AI-threat alert", Severity = "High", IP = "")
-${TAIL}`;
 }
 
 // ───────────────────────────── threat actors / ransomware / malware families
@@ -711,7 +376,7 @@ function extractActors(text, groups) {
 
 /** ransomware.live public RSS: newest leak-site victim posts (≈200) → recent attacks per group. */
 async function ransomwareLive() {
-  const xml = await get('https://www.ransomware.live/rss.xml', { timeout: 10000 });
+  const xml = await getPage('https://www.ransomware.live/rss.xml', { timeout: 10000, fresh: 120e3 });
   const out = [];
   for (const b of xml.match(/<item\b[\s\S]*?<\/item>/gi) || []) {
     const title = htmlToText(tag(b, 'title'));
@@ -732,101 +397,6 @@ function groupMatcher(attacks) {
   const ctxW = '(?:ransomware|gang|group|operators?|extortion|affiliates?|leak site|crew)';
   return { names, re: new RegExp(`(?<![\\w-])(${alt})(?=\\s+${ctxW}\\b)|(?<=\\b${ctxW}\\s+)(${alt})(?![\\w])`, 'gi') };
 }
-const RANSOM_LEGS = [
-`(DeviceProcessEvents | where TimeGenerated > ago(lookback)
- | where ProcessCommandLine has_any ("delete shadows", "shadowcopy delete", "resize shadowstorage", "recoveryenabled no", "bootstatuspolicy ignoreallfailures", "delete catalog", "wevtutil cl", "Set-MpPreference -DisableRealtimeMonitoring")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " > ", FileName, " ", substring(ProcessCommandLine, 0, 160)), 10) by Entity = DeviceName
- | extend Section = "Ransomware pre-encryption step (shadow copies / recovery / logs / AV off)", Severity = "High", IP = "")`,
-`(SecurityEvent | where TimeGenerated > ago(lookback) | where EventID == 4688
- | where CommandLine has_any ("delete shadows", "shadowcopy delete", "resize shadowstorage", "recoveryenabled no", "delete catalog", "wevtutil cl")
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(Account, " ", substring(CommandLine, 0, 160)), 10) by Entity = Computer
- | extend Section = "Ransomware pre-encryption step (Windows 4688)", Severity = "High", IP = "")`,
-`(DeviceFileEvents | where TimeGenerated > ago(lookback) | where ActionType == "FileCreated"
- | where FileName matches regex @"(?i)(readme|restore|recover|decrypt|how_to)[^\\\\]{0,40}\\.(txt|html?|hta)$"
- | summarize Events = count(), Files = dcount(FolderPath), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " wrote ", FileName), 10) by Entity = DeviceName
- | where Files >= 20 | project-away Files
- | extend Section = "Ransom-note burst (20+ folders)", Severity = "High", IP = "")`,
-];
-
-/** Threats Watcher (Kali) trending word → one hunt: alerts/incidents naming it, AV detections, TI indicators tagged with it seen in your logs. */
-function keywordKql(word, meta = {}) {
-  const w = String(word || '').replace(/[\r\n]/g, ' ').trim().slice(0, 100);
-  if (w.length < 3) throw new Error('Bad keyword');
-  const tool = /^[\w.\-]{4,}$/.test(w);
-  const legs = [
-`(SecurityAlert | where TimeGenerated > ago(lookback)
- | where AlertName has kw or Description has kw or Entities has kw or ExtendedProperties has kw
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ProductName, ": ", AlertName, " [", AlertSeverity, "]"), 10) by Entity = CompromisedEntity
- | extend Section = "Security alert names the threat", Severity = "High", IP = "")`,
-`(SecurityIncident | where TimeGenerated > ago(lookback) | where Title has kw or Description has kw
- | summarize arg_max(TimeGenerated, *) by IncidentNumber
- | project Entity = strcat("Incident #", IncidentNumber), Events = tolong(1), FirstSeen = CreatedTime, LastSeen = LastModifiedTime, Detail = pack_array(Title, Status, Severity), Section = "Sentinel incident names the threat", Severity = "High", IP = "")`,
-`(DeviceEvents | where TimeGenerated > ago(lookback) | where ActionType in ("AntivirusDetection", "AntivirusReport", "AntivirusDetectionActionType") and AdditionalFields has kw
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(tostring(parse_json(AdditionalFields).ThreatName), " | ", FolderPath, FileName), 10) by Entity = DeviceName
- | extend Section = "Defender AV detection of the threat", Severity = "High", IP = "")`,
-`(DeviceNetworkEvents | where TimeGenerated > ago(lookback) | where RemoteIP in (kwIPs) or (array_length(kwDomains) > 0 and RemoteUrl has_any (kwDomains))
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " -> ", RemoteUrl, " ", RemoteIP, ":", RemotePort, " ", ActionType), 10) by Entity = DeviceName, IP = RemoteIP
- | extend Section = "Endpoint contacted an IOC of the threat (TI table + published reports)", Severity = "High")`,
-`(CommonSecurityLog | where TimeGenerated > ago(lookback) | where DestinationIP in (kwIPs) or SourceIP in (kwIPs) or (array_length(kwDomains) > 0 and RequestURL has_any (kwDomains))
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SourceIP, " -> ", DestinationIP, ":", DestinationPort, " ", RequestURL, " ", DeviceAction), 10) by Entity = DeviceName, IP = iff(DestinationIP in (kwIPs), DestinationIP, SourceIP)
- | extend Section = "Firewall traffic to TI indicator tagged with the threat", Severity = iff(tostring(Detail) has_any ("accept", "close", "pass", "allow", "timeout"), "High", "Medium"))`,
-`(DnsEvents | where TimeGenerated > ago(lookback) | where Name in~ (kwDomains)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(Name, 10) by Entity = Computer, IP = ClientIP
- | extend Section = "DNS lookup of TI domain tagged with the threat", Severity = "High")`,
-`(union isfuzzy=true (DeviceFileEvents | where TimeGenerated > ago(lookback) | where SHA256 in (kwHashes) or SHA1 in (kwHashes) or MD5 in (kwHashes)),
-   (DeviceProcessEvents | where TimeGenerated > ago(lookback) | where SHA256 in (kwHashes) or SHA1 in (kwHashes) or MD5 in (kwHashes))
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ActionType, " ", FolderPath), 10) by Entity = DeviceName
- | extend Section = "File hash from TI tagged with the threat", Severity = "High", IP = "")`,
-  ];
-  if (tool) legs.push(
-`(DeviceProcessEvents | where TimeGenerated > ago(lookback)
- | where FileName has kw or ProcessCommandLine has kw or InitiatingProcessFileName has kw or ProcessVersionInfoProductName has kw
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(InitiatingProcessFileName, " > ", FileName, " ", substring(ProcessCommandLine, 0, 160)), 10) by Entity = DeviceName
- | extend Section = "Process / command line names it (tool or malware name – review)", Severity = "Medium", IP = "")`);
-  legs.push(
-`(EmailEvents | where TimeGenerated > ago(lookback) | where Subject has kw
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(SenderFromAddress, " | ", Subject, " | ", DeliveryAction), 10) by Entity = RecipientEmailAddress, IP = SenderIPv4
- | extend Section = "E-mail themed on the threat (lure check)", Severity = "Informational")`,
-`(kwIoc | extend Entity = "ThreatIntelIndicators" | summarize Events = count(), Detail = make_set(strcat(ObservableKey, " ", V), 10) by Entity
- | extend Section = "TI indicators tagged with the threat (context)", Severity = "Informational", IP = "", FirstSeen = datetime(null), LastSeen = datetime(null))`);
-  if (meta.kind === 'ransomware') legs.splice(3, 0, ...RANSOM_LEGS);
-  const cves = (meta.cves || []).filter(c => /^CVE-\d{4}-\d{4,7}$/.test(c)).slice(0, 50);
-  if (cves.length) legs.splice(3, 0,
-`(CommonSecurityLog | where TimeGenerated > ago(lookback) | where AdditionalExtensions has_any (kwCves) or Activity has_any (kwCves)
- | extend CVE = extract(@"(CVE-\\d{4}-\\d{4,7})", 1, strcat(Activity, " ", AdditionalExtensions))
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(CVE, " ", Activity, " | ", DeviceAction), 10) by Entity = DeviceName, IP = SourceIP
- | extend Section = "IPS hit on a CVE this actor exploits", Severity = "High")`,
-`(SecurityAlert | where TimeGenerated > ago(lookback) | where AlertName has_any (kwCves) or Description has_any (kwCves) or ExtendedProperties has_any (kwCves)
- | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Detail = make_set(strcat(ProductName, ": ", AlertName), 10) by Entity = CompromisedEntity
- | extend Section = "Security alert on a CVE this actor exploits", Severity = "High", IP = "")`,
-`(DeviceTvmSoftwareVulnerabilities | where CveId in (kwCves)
- | summarize Events = dcount(CveId), Detail = make_set(strcat(CveId, " ", SoftwareName, " ", SoftwareVersion), 20) by Entity = DeviceName
- | extend Section = "Device still vulnerable to a CVE this actor exploits (TVM)", Severity = "Medium", IP = "", FirstSeen = datetime(null), LastSeen = datetime(null))`);
-  const io = meta.iocs || {};
-  const xIPs = (io.ips || []).slice(0, 2000);
-  const xDom = [...new Set([...(io.domains || []), ...(io.urls || []).map(x => { try { return new URL(x).hostname.toLowerCase(); } catch { return ''; } }).filter(Boolean)])].slice(0, 2000);
-  const xHash = [...(io.sha256 || []), ...(io.sha1 || []), ...(io.md5 || [])].slice(0, 3000);
-  const links = (meta.urls || []).slice(0, 5).map(u => `// ${u}`).join('\n');
-  const head = meta.kind ? `// Threat actor / family: "${w}" (${meta.kind}${meta.origin ? ', ' + meta.origin : ''}) – ${meta.mentions || 0} mentions, ${meta.victims || 0} leak-site victims, ${cves.length} CVEs, ${xIPs.length + xDom.length + xHash.length} published IOCs`
-    : `// Threats Watcher trend: "${w}"${meta.posts ? ` – ${meta.posts} articles, ${meta.m24 || 0} in 24h, rising ${meta.rising ?? 0}` : ''}`;
-  return `${head}
-${links ? links + '\n' : ''}${HEAD}
-let lookback = 7d;      // analytics rule: 1h
-let kw = ${kq(w)};
-let kwIoc = ThreatIntelIndicators | where TimeGenerated > ago(90d) | where Data has kw
- | summarize arg_max(TimeGenerated, *) by Id
- | where IsActive == true and Revoked == false and IsDeleted == false
- | extend V = tolower(trim(" ", ObservableValue))
- | extend V = iff(ObservableKey has "url", tostring(parse_url(V).Host), V);
-let kwIPs = array_concat(toscalar(kwIoc | where ObservableKey has "ipv4" | summarize make_set(V, 5000)), ${kl(xIPs)});
-let kwDomains = array_concat(toscalar(kwIoc | where ObservableKey has_any ("domain", "url") | summarize make_set(V, 5000)), ${kl(xDom)});
-let kwHashes = array_concat(toscalar(kwIoc | where ObservableKey has "file" | summarize make_set(V, 5000)), ${kl(xHash)});
-let kwCves = ${kl(cves)};
-union isfuzzy=true
-${legs.join(',\n')}
-${TAIL}`;
-}
-
 /** Normalise a Threats Watcher push (from the Kali bridge). Everything is untrusted text: length-capped, URLs http(s) only. */
 function cleanWatcher(b) {
   const str = (x, n) => String(x ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
@@ -913,6 +483,8 @@ function buildActors(items, attacks, cves, watcher) {
   return [...map.values()].sort((x, y) => y.score - x.score);
 }
 
+const lastGood = new Map(); // source name → { at, items }
+let kevLast = new Map();
 // ───────────────────────────── build snapshot
 async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = {}) {
   const t0 = Date.now();
@@ -923,14 +495,19 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
   const results = await Promise.all(FEEDS.map(async f => {
     const s = Date.now();
     try {
-      let items = await fetchFeed(f, ctx);
-      if (f.only) items = items.filter(i => f.only.test(`${i.title} ${i.summary}`));
+      const old = lastGood.get(f.name), job = fetchFeed(f, ctx);
+      let items = await (old ? Promise.race([job, new Promise(ok => { setTimeout(ok, 2500, null); })]) : job);
+      if (!items) { job.catch(() => {}); status.push({ name: f.name, ok: true, slow: true, ms: Date.now() - s, stale: old.at, count: old.items.length }); return old.items.map(i => ({ ...i })); } // a slow site never holds up the page
+      items = tidy(items, f);
       items.forEach(i => { i.days = f.days || 7; if (f.ai) i.aiFeed = true; if (f.au) i.au = true; });
       status.push({ name: f.name, ok: true, ms: Date.now() - s, count: items.length });
-      return items.sort((a, b) => b.published - a.published).slice(0, f === kevFeed ? 60 : maxItemsPerFeed);
+      items = items.sort((a, b) => b.published - a.published).slice(0, f === kevFeed ? 60 : maxItemsPerFeed);
+      lastGood.set(f.name, { at: Date.now(), items: items.map(i => ({ ...i })) });
+      return items;
     } catch (e) {
-      status.push({ name: f.name, ok: false, ms: Date.now() - s, error: String(e.message || e).slice(0, 120) });
-      return [];
+      const old = lastGood.get(f.name), use = old && Date.now() - old.at < 12 * 36e5; // keep showing the last answer of a source that is down
+      status.push({ name: f.name, ok: false, ms: Date.now() - s, error: String(e.message || e).slice(0, 120), ...(use ? { stale: old.at, count: old.items.length } : {}) });
+      return use ? old.items.map(i => ({ ...i })) : [];
     }
   }));
   const rlT = Date.now();
@@ -943,7 +520,8 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
     const host = (() => { try { return new URL(it.link).hostname; } catch { return ''; } })();
     const text = `${it.title}\n${it.summary}\n${it.body}`;
     it.cves = extractCves(text);
-    it.iocs = it.type === 'research' || it.type === 'news' ? extractIocs(text, host) : {};
+    it.iocs = it.type === 'research' || it.type === 'news' ? cleanIocs(extractIocs(text, host)) : {};
+    if (it.type !== 'structured') { it.hunts = H.matchHunts(it.title, it.summary, it.type === 'social' ? '' : it.body); const tq = [...new Set(it.body.match(/\bT1\d{3}(?:\.\d{3})?\b/g) || [])]; if (tq.length) it.techs = tq.slice(0, 30); }
     it.actors = it.type === 'structured' ? [] : extractActors(text, groups);
     const head = `${it.title}\n${it.summary}`;
     if (it.type !== 'structured') {
@@ -973,7 +551,7 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
   }
   const cves = [...byCve.values()];
   for (const c of cves) {
-    const k = ctx.kev.get(c.cve);
+    const k = (ctx.kev.size ? ctx.kev : kevLast).get(c.cve);
     if (k) Object.assign(c, { kev: true, kevDate: k.dateAdded, ransomware: k.knownRansomwareCampaignUse, kevAction: k.requiredAction, vendor: k.vendorProject, product: k.product, description: k.shortDescription });
   }
   cves.forEach(score);
@@ -984,12 +562,8 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
   const top = [...cves.slice(0, enrichTop), ...special];
   const [ep] = await Promise.all([
     epss(cves.map(c => c.cve)),
-    pool(top, 8, async c => {
-      const [rec, p] = await Promise.all([cveRecord(c.cve).catch(() => null), pocs(c.cve)]);
-      if (rec) for (const [k, v] of Object.entries(rec)) if (v !== '' && v != null && (c[k] == null || c[k] === '')) c[k] = v;
-      if (rec && rec.cvss != null) c.cvss = rec.cvss;
-      if (rec && rec.exploitation) c.exploitation = rec.exploitation;
-      c.pocs = p;
+    pool(top, 12, async c => {
+      applyInfo(c, await cveInfo(c.cve));
     }),
   ]);
   for (const c of cves) if (ep[c.cve]) { c.epss = ep[c.cve].epss; c.epssPct = ep[c.cve].pct; }
@@ -1006,20 +580,17 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
     if (ai.length) c.ai = [...new Set(ai)];
     if (c.items.some(id => (itemById.get(id) || {}).au)) c.au = true;
   }
-  cves.slice(0, 60).forEach(c => { c.kql = cveKql(c, c.families); });
-  cves.filter((c, i) => i >= 60 && (c.ai || c.au)).forEach(c => { c.kql = cveKql(c, c.families); });
   const actors = buildActors(items, attacks, cves, watcher);
   for (const it of items) {
     it.actorNames = it.actors.map(a => a.name); delete it.actors;
     it.iocCount = iocCount(it.iocs);
-    if (it.iocCount) it.kql = iocKql(it.iocs, `${it.source}: ${it.title}`.slice(0, 200) + `\n// ${it.link}`);
     delete it.body; // keep the payload small
   }
   if (watcher) status.push({ name: WATCHER, ok: Date.now() - watcher.pushedAt < 30 * 60e3, ms: 0, count: watcher.words.length,
     error: Date.now() - watcher.pushedAt < 30 * 60e3 ? undefined : `last push ${Math.round((Date.now() - watcher.pushedAt) / 60e3)} min ago` });
   return {
     generated: Date.now(), ms: Date.now() - t0, sources: status.sort((a, b) => a.name.localeCompare(b.name)),
-    items, cves: [...cves.slice(0, 200), ...cves.slice(200).filter(c => c.ai || c.au)], huntAll: huntAllKql(items, cves), aiHunt: aiKql(),
+    items, cves: [...cves.slice(0, 200), ...cves.slice(200).filter(c => c.ai || c.au)],
     actors: actors.slice(0, 120).map(a => ({ ...a, iocs: undefined, iocCount: iocCount(a.iocs) })), attacks: attacks.slice(0, 200),
     _actorIocs: Object.fromEntries(actors.slice(0, 120).map(a => [a.name.toLowerCase(), a.iocs])),
   };
@@ -1029,15 +600,13 @@ async function build({ maxItemsPerFeed = 40, enrichTop = 45, watcher = null } = 
 async function cveDetail(cve, ctxText = '') {
   if (!/^CVE-\d{4}-\d{4,7}$/.test(cve)) throw new Error('Bad CVE id');
   const c = { cve, sources: [], items: [], mentions: 0, firstSeen: Date.now() };
-  const [rec, p, ep, kev] = await Promise.all([cveRecord(cve).catch(() => ({})), pocs(cve), epss([cve]),
-    get('https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json', { json: true, timeout: 12000 }).catch(() => ({}))]);
-  Object.assign(c, rec, { pocs: p });
+  const [info, ep, kev] = await Promise.all([cveInfo(cve, 36e5), epss([cve]), getPage(FEEDS.find(f => f.kind === 'kev').url, { timeout: 12000, fresh: 600e3 }).then(JSON.parse).catch(() => ({}))]);
+  applyInfo(c, info);
   if (ep[cve]) { c.epss = ep[cve].epss; c.epssPct = ep[cve].pct; }
   const k = (kev.vulnerabilities || []).find(v => v.cveID === cve);
   if (k) Object.assign(c, { kev: true, kevDate: k.dateAdded, ransomware: k.knownRansomwareCampaignUse, kevAction: k.requiredAction });
   score(c);
   c.families = families(c, ctxText);
-  c.kql = cveKql(c, c.families);
   return c;
 }
 
@@ -1058,9 +627,8 @@ async function article(link, title = '') {
   }
   if (html === null) throw new Error('Too many redirects');
   const text = htmlToText(html);
-  const iocs = extractIocs(text, u.hostname);
-  const cves = extractCves(text);
-  return { link: u.href, cves, iocs, iocCount: iocCount(iocs), kql: iocKql(iocs, `${title || u.hostname}\n// ${u.href}`), text: text.slice(0, 60000) };
+  const iocs = cleanIocs(extractIocs(text, u.hostname)), cves = extractCves(text).slice(0, 60);
+  return { link: u.href, title: title || u.hostname, cves, iocs, iocCount: iocCount(iocs), hunts: H.matchHunts(title, text.slice(0, 1500), text), techs: [...new Set(text.match(/\bT1\d{3}(?:\.\d{3})?\b/g) || [])].slice(0, 40), text: text.slice(0, 60000) };
 }
 
-module.exports = { storyOf, aiTags, aiKql, AU_RE, AU_COUNTRY, _h: { get, htmlToText, tag, decodeEnt, cveRecord, parseRss, parseDate, hashId, iocCount }, build, article, cveDetail, extractIocs, extractCves, iocKql, cveKql, keywordKql, reportKql, cleanWatcher, extractActors, WATCHER, FEEDS, ARTICLE_HOSTS };
+module.exports = { storyOf, aiTags, aiKql: H.aiKql, iocKql: KQL.iocKql, cveKql: H.cveKql, storyKql: H.storyKql, cleanIocs, families, templatePaths, loadCveCache, exportCveCache, cveCacheNew: () => cveNew, AU_RE, AU_COUNTRY, _h: { clip, tidy, tidySummary, get, htmlToText, tag, decodeEnt, cveRecord, parseRss, parseDate, hashId, iocCount }, build, article, cveDetail, extractIocs, extractCves, cleanWatcher, extractActors, WATCHER, FEEDS, ARTICLE_HOSTS };

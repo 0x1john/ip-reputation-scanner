@@ -30,7 +30,9 @@ function originAllowed(origin) {
       || /\.onrender\.com$/.test(host);
 }
 
-function req(opts, body = null) {
+const agent = new https.Agent({ keepAlive: true, maxSockets: 24 }); // one connection per source is reused for the whole scan
+function req(opts, body = null, timeout = 20000) {
+  opts = { agent, ...opts };
   return new Promise((resolve, reject) => {
     if (body && opts.headers && opts.headers['Content-Length'] === undefined) {
       opts.headers['Content-Length'] = Buffer.byteLength(body);
@@ -40,11 +42,16 @@ function req(opts, body = null) {
       res.on('data', c => buf.push(c));
       res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(buf).toString() }));
     });
+    r.setTimeout(timeout, () => r.destroy(new Error('Source did not answer in time')));
     r.on('error', reject);
     if (body) r.write(body);
     r.end();
   });
 }
+
+// the page itself (Vercel serves the same files)
+const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/app.css': 'app.css', '/scan.js': 'scan.js', '/ti.js': 'ti.js', '/daily.js': 'daily.js', '/kql.js': 'kql.js', '/hunts.js': 'hunts.js', '/favicon.svg': 'favicon.svg' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
 
 const TALOS_LABELS = {
   favorable: 'Favorable', neutral: 'Neutral', unfavorable: 'Unfavorable',
@@ -88,10 +95,13 @@ http.createServer(async (request, response) => {
   // ── TEAM SIGN-IN + KEY VAULT ──
   if (await auth.handle(request, u, send)) return;
 
-  if (u.pathname === '/' || u.pathname === '/index.html') {
-    fs.readFile(path.join(__dirname, 'index.html'), (err, data) => {
-      if (err) return send(404, { error: 'index.html not found' });
-      response.setHeader('Content-Type', 'text/html');
+  const file = STATIC[u.pathname];
+  if (file) {
+    fs.readFile(path.join(__dirname, file), (err, data) => {
+      if (err) return send(404, { error: `${file} not found` });
+      response.setHeader('Content-Type', MIME[path.extname(file)]);
+      response.setHeader('X-Content-Type-Options', 'nosniff');
+      response.setHeader('X-Frame-Options', 'DENY');
       response.writeHead(200);
       response.end(data);
     });

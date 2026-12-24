@@ -1,68 +1,58 @@
-# IP Reputation Scanner
+# SOC Threat Scanner
 
-A browser-based IP reputation scanner that checks IPs against **VirusTotal**, **AbuseIPDB**, and **Cisco Talos** simultaneously.
+Threat intelligence, Microsoft Sentinel threat hunting, and IP, domain and file hash reputation on one page.
 
-**[Live Demo →](https://0x1john.github.io/ip-reputation-scanner)**
+**Live:** https://ip-reputation-scanner-chi.vercel.app
 
-## Features
+## What it does
 
-- **Multi-key rotation** — up to 4 API keys per service, auto-switches on rate limit
-- **Bulk scanning** — handles 4000+ IPs via a concurrent queue with pause/resume/stop
-- **Flexible IP input** — paste IPs separated by comma, space, newline, quotes (`'` `"`) or upload a CSV/TXT file
-- **3 services** — VirusTotal, AbuseIPDB, Cisco Talos (link-based, or via CORS proxy)
-- **Real-time results** — live table with color-coded reputation scores as scans complete
-- **Hash scanning with VirusTotal-style scoring** — each MD5/SHA1/SHA256 gets a detection ring (`X / Y` security vendors that flagged it), the VT popular threat label, community score, and a hover list of the flagging engines. Without a VT key (or if VT has no record) the ring falls back to `X / N` intel sources (MalwareBazaar, ThreatFox, OTX, Hybrid Analysis, MalShare, NSRL). Verdict: ≥3 vendors or a strong intel hit → malicious, 1–2 → suspicious, 0 → clean
-- **Mass hash triage (SOC)** — 9 sources per hash: VirusTotal, OPSWAT MetaDefender (multi-AV), Kaspersky OpenTIP, MalwareBazaar, ThreatFox, AlienVault OTX, CIRCL hashlookup (NSRL + known-malicious cross-refs), Hybrid Analysis, MalShare. Fast sources run in parallel; VirusTotal runs on its own rate-limited queue so it never stalls the scan. Every row shows how many sources actually answered, and sources without a key are skipped and labelled (not shown as false "clean").
-  - Verdict: ≥3 AV engines (VT or MetaDefender) or a strong intel hit (MalwareBazaar, ThreatFox, Kaspersky Red, Hybrid Analysis malicious, CIRCL known-malicious) → **malicious**; 1–2 engines or weaker intel (OTX pulses, MalShare, Kaspersky Yellow, HA suspicious) → **suspicious**; scanned by AV engines with 0 hits, or known-good software → **clean**; not seen by any source that answered → **unknown**
-  - Free keys worth adding for accuracy: abuse.ch Auth-Key (MalwareBazaar + ThreatFox), MetaDefender, Kaspersky OpenTIP, VirusTotal (several keys = faster)
-- **Export** — download results as CSV or JSON
-- **No backend** — pure browser tool, API keys stored in localStorage only
+| Page | What you get |
+|---|---|
+| **Threat intel** | News, research, CISA KEV, NVD, vendor advisories and ransomware leak sites from live sources. CVEs are ranked by real risk (exploited, EPSS, public exploit), with actors, published IOCs, AI-related attacks and a daily report. |
+| **Threat hunting** | 70 hunts for Microsoft Sentinel and Defender, ranked by what this week's reports describe. Tick what you want and get **one** KQL query. Paste a report or a list of IOCs to hunt for them, or use the live IOC list. |
+| **IP & domain** | AbuseIPDB, OTX, GreyNoise, Talos and, if you want, VirusTotal for thousands of targets at a time. |
+| **File hash** | One verdict per file from up to nine malware sources. |
 
-## Setup
+Every query returns the same columns: `Severity, Section, Host, Account, IP, Indicator, Events, FirstSeen, LastSeen, Technique, Detail`.
+Tables that a workspace does not have are skipped. Each query can be switched between **Hunt** (7 days by default) and **Alert rule** (1 hour); the page warns when a rule is longer than the 10,000 characters Sentinel allows.
 
-### 1. Host on GitHub Pages
+## Files
+
+| File | Job |
+|---|---|
+| `index.html`, `app.css` | The page |
+| `scan.js` | Shared helpers, IP and hash scans, API keys, sign-in |
+| `ti.js` | Threat intel and threat hunting |
+| `daily.js` | Advisories, daily report, attack surface, Cloudflare trends |
+| `kql.js` | Finds IOCs in text and builds KQL. Used by the browser and the server |
+| `hunts.js` | The hunt library and the queries for CVEs, actors and reports |
+| `api/intel.js`, `intel.js`, `advisory.js`, `report.js`, `cloudflare.js` | Feed, advisories, PDF, alerts |
+| `api/team.js`, `auth.js` | Sign-in and the key vault |
+| `server.js` | Lookup proxy on Render (the reputation services do not accept calls from a browser) |
+
+The feed sends no KQL. The browser builds every query when it is needed, so `kql.js` and `hunts.js` must be published together with the page and the API.
+
+## Run and test
 
 ```bash
-git init
-git add index.html README.md
-git commit -m "Add IP reputation scanner"
-git remote add origin https://github.com/0x1john/ip-reputation-scanner.git
-git push -u origin main
+npm install
+node server.js          # lookup proxy and page on http://localhost:3000 (IP and hash scans)
+npx vercel dev          # the whole site, with the Threat intel API
+
+cd test
+npm install
+npm test
 ```
 
-Then go to your repo **Settings → Pages → Source: main branch** and save.
+The tests check every generated query with Microsoft's own KQL parser against the documented table schemas, then run it on sample logs: each hunt must find the attack and must stay quiet on normal activity.
 
-Your tool will be live at `https://0x1john.github.io/ip-reputation-scanner`
+## Alerts
 
-### 2. Get API Keys
-
-| Service | Free Tier | Link |
-|---------|-----------|------|
-| VirusTotal | 4 requests/min | https://www.virustotal.com/gui/user/me/apikey |
-| AbuseIPDB | 1,000 checks/day | https://www.abuseipdb.com/account/api |
-| Cisco Talos | No API key needed | Links provided automatically |
-
-Enter up to **4 keys per service** in the API Keys panel. Keys auto-rotate when rate limits are hit.
-
-## Rate Limits & Bulk Scanning
-
-For 4,000 IPs with 4 VirusTotal keys (free tier, 4 req/min each = 16 req/min total):
-- ~250 minutes to complete all VirusTotal checks
-- Use **Pause/Resume** to manage the session
-- Results export to CSV/JSON at any point
-
-**Recommended settings for bulk scans:**
-- Workers: 3
-- VT Delay: 15000ms (free tier) or 1000ms (premium)
-
-## Cisco Talos
-
-Talos has no public API. The tool provides a direct link to each IP's Talos page. If you run a CORS proxy (e.g., [corsproxy.io](https://corsproxy.io)), enter the proxy URL in the Cisco Talos section to attempt live reputation fetching.
+`.github/workflows/intel-alerts.yml` calls `/api/intel/cron` every 10 minutes, and Vercel calls it once a day as a fallback. New priority 1 CVEs, new reports with IOCs and new critical advisories go to everyone who switched on e-mail alerts.
 
 ## Privacy
 
-API keys are never written to `localStorage`. Signed-out users' keys live only in the current tab (`sessionStorage`). Verified team members' keys are encrypted by the proxy and stored in the team vault (see below). Lookups go through the proxy to the reputation APIs.
-
+API keys are never written to `localStorage`. Without sign-in they live only in the current tab (`sessionStorage`). Keys of verified team members are encrypted and kept in the team vault. Text pasted on the Threat hunting page stays in the browser.
 
 ## Team sign-in & key vault
 
@@ -91,5 +81,11 @@ Only addresses on the allowed company domain (or listed in `ALLOWED_EMAILS`) can
 | `ALLOWED_EMAIL_DOMAIN` | company email domain allowed to sign in (no default; never shown in the UI or API) |
 | `ALLOWED_EMAILS` *(optional)* | extra individual addresses allowed to sign in |
 | `OTP_DAILY_CAP` *(optional)* | max sign-in code e-mails per day, all addresses together (default 100) |
+| `INTEL_ALERT_TO` *(optional)* | addresses that always get the threat intel alerts |
+| `CRON_SECRET` *(optional)* | sent by the schedulers. Without it the alert job runs at most once every 4 minutes |
+| `WATCHER_PUSH_SECRET` *(optional)* | shared secret for `tools/watcher-bridge` |
+| `NVD_API_KEY` *(optional)* | higher NVD request limit |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_IDS` *(optional)* | attack trends in the daily report |
+| `ANTHROPIC_API_KEY` *(optional)* | turns on AI-written rules |
 
 `GET /api/auth/config` reports only whether sign-in is enabled.

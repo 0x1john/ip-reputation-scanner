@@ -129,7 +129,8 @@ async function kvGet(pathname) {
   const r = await blobSdk.get(pathname, { access: 'private', useCache: false, token: BLOB_TOKEN });
   if (!r || !r.stream) return null;
   const text = await new Response(r.stream).text();
-  return { value: JSON.parse(text), etag: r.blob && r.blob.etag };
+  // a compressed answer has a weak tag (W/"…"), and a save is refused unless it names the strong one
+  return { value: JSON.parse(text), etag: String((r.blob && r.blob.etag) || '').replace(/^W\//, '') };
 }
 async function kvPut(pathname, value, ifMatch) {
   return blobSdk.put(pathname, JSON.stringify(value), {

@@ -282,7 +282,8 @@ async function runCron(req) {
   if (tooSoon(lastCheck)) return { skipped: 'ran less than 4 min ago' };
   const st = await loadState();
   const state = st.value || { subscribers: [], cves: {}, items: {}, lastRun: 0, armed: false };
-  if (tooSoon(state.lastRun || 0)) return { skipped: 'ran less than 4 min ago' };
+  const savedRun = state.lastRun || 0;
+  if (tooSoon(savedRun)) return { skipped: 'ran less than 4 min ago' };
   lastCheck = Date.now();
   snapMemo = { at: 0, p: null };
   const snap = await cachedBuild();
@@ -346,7 +347,10 @@ async function runCron(req) {
   const { armed, advArmed } = state;
   Object.assign(state, { armed: true, advArmed: true, lastRun: now }); // the first run only records the backlog
   // claim first, then send: when two runs overlap only one of them can save, so nobody gets the same alert twice
-  try { await saveState(state, st.etag); } catch (e) { return { skipped: 'another run saved first', detail: noMail(e.message || e) }; }
+  try { await saveState(state, st.etag); } catch (e) {
+    if ((((await loadState()).value || {}).lastRun || 0) > savedRun) return { skipped: 'another run saved first' };
+    throw e; // not an overlap: fail loudly (GitHub reports the failed run), because no alert is sent before it is saved
+  }
   const to = [...new Set([...(state.subscribers || []), ...ALERT_TO])];
   let mailed = 0, error = null, advMailed = 0;
   if (armed && to.length && (newCves.length || newReports.length || newWatch.length) && auth.MAILER) {
